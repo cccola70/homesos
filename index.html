@@ -682,7 +682,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       list,
       h("div", { class: "panel" },
         h("label", { class: "check" }, enabled, h("span", null, h("b", { text: "Send email notifications" }))),
-        h("p", { class: "hint", text: "Emails go out from your Gmail at 8am and 6pm while the Claude desktop app is open: new orders to whoever handles them, an \"order received\" note to the resident who placed it, and status changes and comments to that resident and whoever is assigned." })),
+        h("p", { class: "hint", text: "Once an hour, while the Claude desktop app is open, your Gmail sends one combined email to each person who has updates. Nobody gets an email in an hour with nothing new. Updates include new orders to whoever handles them, an \"order received\" note to the resident who placed it, and status changes and comments to that resident and whoever is assigned." })),
       h("p", { class: "hint", text: "Adding someone here doesn't let them open this page. Invite them as an Editor from the Share menu. Only you can see email addresses; everyone with access sees names, so they know who's assigned." }),
       err,
       h("div", { class: "savebar", id: "u-savebar" }));
