@@ -1,0 +1,617 @@
+<title>House Work Orders</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: a maintenance desk — header + counts strip, filter tabs, a ledger of work-order rows; a side sheet opens one order. */
+:root {
+  --bg: #eef1f4;
+  --paper: #ffffff;
+  --ink: #17212b;
+  --muted: #5b6875;
+  --line: #d5dce3;
+  --accent: #2b55d6;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3e9fb;
+  --red: #c4321f;  --red-soft: #fbe5e1;
+  --amber: #a86400; --amber-soft: #fbefd9;
+  --green: #227a4b; --green-soft: #dff2e7;
+  --slate-soft: #e6eaee;
+  --shadow: 0 10px 40px rgba(20, 30, 45, .18);
+  --f-display: "Archivo", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12171d; --paper: #1a2129; --ink: #e6ebf0; --muted: #98a4b0; --line: #2c3642;
+  --accent: #7c9bff; --accent-ink: #0e1420; --accent-soft: #23305a;
+  --red: #ff8a76; --red-soft: #45211c; --amber: #f0b45a; --amber-soft: #3e2f17;
+  --green: #6ccf98; --green-soft: #1b3828; --slate-soft: #26303b; --shadow: 0 10px 40px rgba(0,0,0,.5);
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #12171d; --paper: #1a2129; --ink: #e6ebf0; --muted: #98a4b0; --line: #2c3642;
+  --accent: #7c9bff; --accent-ink: #0e1420; --accent-soft: #23305a;
+  --red: #ff8a76; --red-soft: #45211c; --amber: #f0b45a; --amber-soft: #3e2f17;
+  --green: #6ccf98; --green-soft: #1b3828; --slate-soft: #26303b; --shadow: 0 10px 40px rgba(0,0,0,.5);
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1040px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 22px; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -.01em; }
+h1 { font-size: clamp(1.7rem, 4vw, 2.3rem); font-weight: 800; }
+h2 { font-size: 1.35rem; font-weight: 700; }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.label { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+header.top p { margin: 4px 0 0; color: var(--muted); max-width: 52ch; }
+.btn { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 9px 14px; font-weight: 600; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.danger { color: var(--red); }
+.btn.danger.armed { background: var(--red); color: var(--paper); border-color: var(--red); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.count { padding: 14px 18px; display: flex; flex-direction: column; gap: 2px; }
+.count + .count { border-left: 1px solid var(--line); }
+.count b { font-family: var(--f-display); font-size: 1.9rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.count.hot b { color: var(--red); }
+@media (max-width: 640px) { .counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .count:nth-child(3) { border-left: 0; } .count:nth-child(n+3) { border-top: 1px solid var(--line); } }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.tabs { display: flex; gap: 4px; background: var(--slate-soft); padding: 4px; border-radius: 10px; flex-wrap: wrap; }
+.tabs button { border: 0; background: transparent; padding: 6px 12px; border-radius: 7px; font-weight: 600; color: var(--muted); }
+.tabs button[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.note-line { color: var(--muted); font-size: .9rem; }
+
+.ledger { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.row { display: grid; grid-template-columns: 6px 92px minmax(0, 1fr) auto auto; gap: 14px; align-items: center;
+  padding: 14px 18px 14px 0; border: 0; border-bottom: 1px solid var(--line); background: none; width: 100%; text-align: left; }
+.row:last-child { border-bottom: 0; }
+.row:hover { background: var(--bg); }
+.row .stripe { align-self: stretch; margin-block: -14px; }
+.row.u-emergency .stripe { background: var(--red); }
+.row.u-urgent .stripe { background: var(--amber); }
+.row.u-routine .stripe { background: transparent; }
+.row .num { color: var(--muted); font-size: .85rem; }
+.row .main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.row .t { font-weight: 600; overflow-wrap: anywhere; }
+.row .meta { color: var(--muted); font-size: .85rem; }
+.row .age { color: var(--muted); font-size: .82rem; text-align: right; min-width: 64px; }
+.row.is-done .t { color: var(--muted); }
+@media (max-width: 640px) {
+  .row { grid-template-columns: 6px minmax(0, 1fr) auto; row-gap: 6px; }
+  .row .num { grid-column: 2; grid-row: 1; }
+  .row .main { grid-column: 2 / 4; grid-row: 2; }
+  .row .pill { grid-column: 3; grid-row: 1; justify-self: end; }
+  .row .age { display: none; }
+  .row .stripe { grid-row: 1 / 3; }
+}
+
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.s-new { background: var(--accent-soft); color: var(--accent); }
+.s-ack { background: var(--slate-soft); color: var(--ink); }
+.s-progress { background: var(--amber-soft); color: var(--amber); }
+.s-hold { background: var(--slate-soft); color: var(--muted); }
+.s-done { background: var(--green-soft); color: var(--green); }
+.chip { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 4px; text-transform: uppercase; letter-spacing: .05em; }
+.chip.u-emergency { background: var(--red-soft); color: var(--red); }
+.chip.u-urgent { background: var(--amber-soft); color: var(--amber); }
+.chip.u-routine { background: var(--slate-soft); color: var(--muted); }
+
+.empty { padding: 48px 24px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; color: var(--muted); }
+.empty h3 { color: var(--ink); font-size: 1.15rem; }
+.empty p { margin: 0; max-width: 46ch; }
+
+/* overlays */
+.scrim { position: fixed; inset: 0; background: rgba(10, 16, 24, .45); z-index: 20; display: flex; justify-content: flex-end; }
+.sheet { background: var(--paper); width: min(560px, 100%); height: 100%; overflow-y: auto; box-shadow: var(--shadow);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 22px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
+  padding-left: 24px; padding-right: max(24px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 20px; }
+.scrim.center { justify-content: center; align-items: flex-start; overflow-y: auto;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 24px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+.scrim.center .sheet { height: auto; border-radius: 14px; padding: 24px; width: min(620px, 100%); }
+@media (max-width: 640px) { .sheet { padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px)); } }
+.sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.x { border: 0; background: var(--slate-soft); width: 34px; height: 34px; border-radius: 50%; font-size: 1.1rem; line-height: 1; flex: none; }
+
+form { display: flex; flex-direction: column; gap: 16px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > span { font-weight: 600; font-size: .9rem; }
+.field small { color: var(--muted); }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 520px) { .two { grid-template-columns: 1fr; } }
+input[type="text"], select, textarea { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 9px 11px; }
+textarea { resize: vertical; min-height: 96px; }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
+.urg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 520px) { .urg { grid-template-columns: 1fr; } }
+.urg label { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+.urg input { position: absolute; opacity: 0; pointer-events: none; }
+.urg label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.urg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.urg b { font-size: .92rem; }
+.urg.kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kind-tag { display: inline-block; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; background: var(--accent-soft); color: var(--accent); padding: 0 6px; border-radius: 4px; margin-right: 6px; vertical-align: 1px; }
+.urg small { color: var(--muted); font-size: .8rem; line-height: 1.35; }
+.check { display: flex; gap: 10px; align-items: flex-start; }
+.check input { margin-top: 4px; }
+.form-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.err { color: var(--red); font-size: .9rem; margin: 0; }
+
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin: 0; }
+.facts div { min-width: 0; } .facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.desc { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: var(--bg); border-radius: 10px; padding: 14px 16px; }
+.photo { border-radius: 10px; border: 1px solid var(--line); max-height: 320px; object-fit: contain; background: var(--bg); width: 100%; }
+.desk { border: 1px dashed var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.desk .line { display: flex; gap: 8px; flex-wrap: wrap; }
+.desk select { width: auto; flex: 1 1 180px; }
+.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.timeline li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 12px; }
+.timeline .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); margin-top: 6px; }
+.timeline li.status .dot { background: var(--accent); }
+.timeline .who { font-size: .85rem; color: var(--muted); }
+.timeline .txt { overflow-wrap: anywhere; white-space: pre-wrap; }
+.add-note { display: flex; flex-direction: column; gap: 8px; }
+.add-note textarea { min-height: 70px; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); background: var(--ink); color: var(--paper);
+  padding: 10px 16px; border-radius: 8px; font-weight: 500; z-index: 40; box-shadow: var(--shadow); max-width: calc(100% - 32px); }
+@media (prefers-reduced-motion: no-preference) { .sheet { animation: slide .18s ease-out; } @keyframes slide { from { transform: translateX(24px); opacity: .6; } } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="label">Maintenance desk</div>
+      <h1>House Work Orders</h1>
+      <p>Something broken or leaking, or need help with a computer, Wi-Fi or a new program? Put in a work order and track it until it's done.</p>
+    </div>
+    <button class="btn primary" id="newBtn" type="button">+ New work order</button>
+  </header>
+
+  <section class="counts" aria-label="Summary">
+    <div class="count"><span class="label">Open</span><b id="cOpen">–</b></div>
+    <div class="count hot"><span class="label">Emergency</span><b id="cEmerg">–</b></div>
+    <div class="count"><span class="label">In progress</span><b id="cProg">–</b></div>
+    <div class="count"><span class="label">Fixed, last 30 days</span><b id="cDone">–</b></div>
+  </section>
+
+  <div class="toolbar">
+    <div class="tabs" role="group" aria-label="Filter">
+      <button type="button" data-f="open" aria-pressed="true">Open</button>
+      <button type="button" data-f="mine" aria-pressed="false">Mine</button>
+      <button type="button" data-f="tech" aria-pressed="false">Tech</button>
+      <button type="button" data-f="done" aria-pressed="false">Done</button>
+      <button type="button" data-f="all" aria-pressed="false">All</button>
+    </div>
+    <span class="note-line" id="roleLine"></span>
+  </div>
+
+  <section class="ledger" id="ledger" aria-live="polite">
+    <div class="empty" id="loading"><h3>Loading work orders…</h3><p>Open orders will be listed here, emergencies first.</p></div>
+  </section>
+</div>
+
+<div id="overlay"></div>
+<div id="toastHost"></div>
+
+<script>
+(() => {
+  const STATUS = {
+    new: "Submitted", ack: "Acknowledged", progress: "In progress", hold: "Waiting on parts", done: "Fixed"
+  };
+  const URGENCY = {
+    emergency: { label: "Emergency", hint: "Active leak, no heat or water, gas smell, sparking" },
+    urgent:    { label: "Urgent",    hint: "Needs a look within a day or two" },
+    routine:   { label: "Routine",   hint: "Whenever there's time" }
+  };
+  const URANK = { emergency: 0, urgent: 1, routine: 2 };
+  const ROOMS = ["Kitchen", "Living room", "Bedroom 1", "Bedroom 2", "Bedroom 3", "Loft", "Full bath 1", "Full bath 2", "Half bath", "Laundry", "Garage", "Yard / outside", "Whole house", "Other"];
+  const KINDS = {
+    repair: { label: "Home repair", prefix: "WO", title: "e.g. Kitchen faucet drips when off",
+      cats: ["Plumbing", "Electrical", "Appliance", "Heating / cooling", "Doors & windows", "Walls & floors", "Pests", "Furniture", "Other"] },
+    tech: { label: "Tech help", prefix: "IT", title: "e.g. Install Microsoft Office on my laptop",
+      cats: ["Software install / setup", "New computer setup", "Wi-Fi / internet", "Printer / scanner", "Phone / tablet", "TV / streaming", "Smart home", "Accounts & passwords", "Slow or broken computer", "Other tech"] }
+  };
+  const kindOf = (t) => (t && t.kind === "tech" ? "tech" : "repair");
+  const DAY = 86400000;
+
+  const S = {
+    db: null, user: null, assets: null,
+    me: null, canEdit: false, canWrite: true,
+    tickets: new Map(), status: new Map(), loaded: false, stale: false, failed: false,
+    filter: "open", openId: null, notes: [], notesUnsub: null, names: {}
+  };
+
+  const $ = (id) => document.getElementById(id);
+  function h(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? "" : v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) n.append(k instanceof Node ? k : String(k));
+    return n;
+  }
+  function toast(msg) {
+    const t = h("div", { class: "toast", role: "status", text: msg });
+    $("toastHost").replaceChildren(t);
+    setTimeout(() => t.remove(), 2600);
+  }
+  const str = (v, max) => (typeof v === "string" ? v : "").slice(0, max);
+  function woNumber(t) {
+    const d = new Date(t.createdAt || 0);
+    const mm = String(d.getMonth() + 1).padStart(2, "0"), dd = String(d.getDate()).padStart(2, "0");
+    return KINDS[kindOf(t)].prefix + "-" + mm + dd + "-" + String(t.id).slice(0, 3).toUpperCase();
+  }
+  function ago(ts) {
+    if (!ts) return "";
+    const s = (Date.now() - ts) / 1000;
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.floor(s / 60) + "m ago";
+    if (s < 86400) return Math.floor(s / 3600) + "h ago";
+    if (s < 86400 * 30) return Math.floor(s / 86400) + "d ago";
+    return new Date(ts).toLocaleDateString();
+  }
+  const when = (ts) => ts ? new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  const statusOf = (id) => {
+    const s = S.status.get(id);
+    return s && STATUS[s.status] ? s.status : "new";
+  };
+  const nameOf = (id) => (id && S.names[id]) || (id && id === S.me ? "You" : "Someone");
+
+  async function resolveNames(ids) {
+    if (!S.user || !S.user.profiles) return;
+    const want = [...new Set(ids.filter(Boolean))];
+    if (!want.length) return;
+    try {
+      const ps = await S.user.profiles(want);
+      let changed = false;
+      for (const id of want) {
+        const n = (ps && ps[id] && ps[id].name) || "";
+        if (n && S.names[id] !== n) { S.names[id] = n; changed = true; }
+      }
+      if (changed) { render(); if (S.openId) renderDetail(); }
+    } catch (e) {}
+  }
+
+  // ---------- List ----------
+  function filtered() {
+    const all = [...S.tickets.values()];
+    const now = Date.now();
+    let list = all;
+    if (S.filter === "open") list = all.filter(t => statusOf(t.id) !== "done");
+    else if (S.filter === "done") list = all.filter(t => statusOf(t.id) === "done");
+    else if (S.filter === "mine") list = all.filter(t => t.createdBy && t.createdBy === S.me);
+    else if (S.filter === "tech") list = all.filter(t => kindOf(t) === "tech");
+    list.sort((a, b) => {
+      const da = statusOf(a.id) === "done", dbb = statusOf(b.id) === "done";
+      if (da !== dbb) return da ? 1 : -1;
+      if (!da) { const u = (URANK[a.urgency] ?? 2) - (URANK[b.urgency] ?? 2); if (u) return u; }
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+    return list;
+  }
+
+  function renderCounts() {
+    if (!S.loaded) return;
+    const all = [...S.tickets.values()];
+    const open = all.filter(t => statusOf(t.id) !== "done");
+    $("cOpen").textContent = open.length;
+    $("cEmerg").textContent = open.filter(t => t.urgency === "emergency").length;
+    $("cProg").textContent = open.filter(t => statusOf(t.id) === "progress").length;
+    const cutoff = Date.now() - 30 * DAY;
+    $("cDone").textContent = all.filter(t => statusOf(t.id) === "done" && (S.status.get(t.id)?.updatedAt || 0) >= cutoff).length;
+  }
+
+  function render() {
+    renderCounts();
+    const led = $("ledger");
+    if (S.failed) {
+      led.replaceChildren(h("div", { class: "empty" }, h("h3", { text: "Work orders aren't available here" }),
+        h("p", { text: "Open this page signed in to claude.ai to see and submit work orders." })));
+      return;
+    }
+    if (!S.loaded) {
+      if (S.stale) led.replaceChildren(h("div", { class: "empty" }, h("h3", { text: "Still connecting…" }),
+        h("p", { text: "The work-order list can't be reached yet. It will appear as soon as the connection comes back." })));
+      return;
+    }
+    const list = filtered();
+    if (!list.length) {
+      const msgs = {
+        open: ["Nothing needs fixing", S.tickets.size ? "Every work order is closed out. Spot something new? Put in an order." : "No work orders yet. When something breaks, tap New work order and describe it: where it is, what's wrong, how urgent."],
+        mine: ["You haven't put in any orders", "Orders you submit show up here so you can follow their progress."],
+        done: ["No fixed orders yet", "Orders marked Fixed move here."],
+        tech: ["No tech requests yet", "Need a program installed, the Wi-Fi fixed or a printer set up? Put in a work order and choose Tech help."],
+        all: ["No work orders yet", "Tap New work order to report the first one."]
+      }[S.filter];
+      const kids = [h("h3", { text: msgs[0] }), h("p", { text: msgs[1] })];
+      if (S.filter !== "done" && S.canWrite) kids.push(h("button", { class: "btn primary", type: "button", onclick: openForm, text: "+ New work order" }));
+      led.replaceChildren(h("div", { class: "empty" }, kids));
+      return;
+    }
+    led.replaceChildren(...list.map(t => {
+      const st = statusOf(t.id);
+      const u = URGENCY[t.urgency] ? t.urgency : "routine";
+      return h("button", { type: "button", class: "row u-" + u + (st === "done" ? " is-done" : ""), onclick: () => openDetail(t.id), "aria-label": "Open " + woNumber(t) },
+        h("span", { class: "stripe", "aria-hidden": "true" }),
+        h("span", { class: "num mono", text: woNumber(t) }),
+        h("span", { class: "main" },
+          h("span", { class: "t", text: str(t.title, 120) || "Untitled" }),
+          h("span", { class: "meta" }, kindOf(t) === "tech" ? h("span", { class: "kind-tag", text: "Tech" }) : null,
+            [str(t.category, 40), str(t.device, 60) || str(t.room, 40), nameOf(t.createdBy)].filter(Boolean).join(" · "))),
+        h("span", { class: "pill s-" + st, text: STATUS[st] }),
+        h("span", { class: "age", text: ago(t.createdAt) }));
+    }));
+  }
+
+  document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+    S.filter = b.dataset.f;
+    document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    render();
+  }));
+
+  // ---------- Overlays ----------
+  function closeOverlay() {
+    $("overlay").replaceChildren();
+    if (S.notesUnsub) { S.notesUnsub(); S.notesUnsub = null; }
+    S.openId = null; S.notes = [];
+    $("newBtn").focus();
+  }
+  function showOverlay(sheet, center) {
+    const scrim = h("div", { class: "scrim" + (center ? " center" : ""), onclick: (e) => { if (e.target === scrim) closeOverlay(); } }, sheet);
+    $("overlay").replaceChildren(scrim);
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("overlay").firstChild) closeOverlay(); });
+
+  // ---------- New work order ----------
+  function openForm() {
+    if (!S.db) { toast("Sign in to claude.ai to submit a work order."); return; }
+    const err = h("p", { class: "err", role: "alert", hidden: true });
+    const photoField = S.assets ? h("label", { class: "field" }, h("span", { text: "Photo (optional)" }),
+      h("input", { type: "file", id: "f-photo", accept: "image/*" }), h("small", { text: "A picture of the problem helps a lot." })) : null;
+    const catSel = h("select", { id: "f-cat" });
+    const deviceField = h("label", { class: "field", hidden: true }, h("span", { text: "Which device?" }),
+      h("input", { type: "text", id: "f-device", maxlength: "60", placeholder: "e.g. Dell laptop, living room TV, HP printer" }));
+    const setKind = (k) => {
+      catSel.replaceChildren(...KINDS[k].cats.map(c => h("option", { value: c, text: c })));
+      deviceField.hidden = k !== "tech";
+      const ti = $("f-title"); if (ti) ti.placeholder = KINDS[k].title;
+      $("f-title-label") && ($("f-title-label").textContent = k === "tech" ? "What do you need help with?" : "What needs fixing?");
+    };
+    const form = h("form", { novalidate: true },
+      h("fieldset", null, h("legend", { text: "What kind of request?" }),
+        h("div", { class: "urg kinds" }, Object.entries(KINDS).map(([k, v]) =>
+          h("label", null, h("input", { type: "radio", name: "kind", value: k, id: "f-kind-" + k, checked: k === "repair", onchange: () => setKind(k) }),
+            h("b", { text: v.label }), h("small", { text: k === "tech" ? "Installs, Wi-Fi, printers, devices, accounts" : "Something in the house is broken or worn out" }))))),
+      h("label", { class: "field" }, h("span", { id: "f-title-label", text: "What needs fixing?" }),
+        h("input", { type: "text", id: "f-title", maxlength: "120", required: true, placeholder: KINDS.repair.title })),
+      h("div", { class: "two" },
+        h("label", { class: "field" }, h("span", { text: "Where" }),
+          h("select", { id: "f-room" }, ROOMS.map(r => h("option", { value: r, text: r })))),
+        h("label", { class: "field" }, h("span", { text: "Type of problem" }), catSel)),
+      deviceField,
+      h("fieldset", null, h("legend", { text: "How urgent?" }),
+        h("div", { class: "urg" }, Object.entries(URGENCY).map(([k, v]) =>
+          h("label", null, h("input", { type: "radio", name: "urg", value: k, id: "f-urg-" + k, checked: k === "routine" }),
+            h("b", { text: v.label }), h("small", { text: v.hint }))))),
+      h("label", { class: "field" }, h("span", { text: "Details" }),
+        h("textarea", { id: "f-desc", maxlength: "4000", placeholder: "What's happening, when it started, anything you've already tried." })),
+      photoField,
+      h("label", { class: "field" }, h("span", { text: "Best time to work on it" }),
+        h("input", { type: "text", id: "f-when", maxlength: "120", placeholder: "e.g. Weekday evenings, not before 9am Saturday" })),
+      h("label", { class: "check" }, h("input", { type: "checkbox", id: "f-enter", checked: true }),
+        h("span", null, "Okay to go into my room or space to fix it when I'm not home")),
+      err,
+      h("div", { class: "form-actions" },
+        h("button", { class: "btn", type: "button", onclick: closeOverlay, text: "Cancel" }),
+        h("button", { class: "btn primary", type: "submit", id: "f-submit", text: "Submit work order" })));
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = $("f-title").value.trim();
+      if (!title) { err.textContent = "Give the order a short title so it's easy to spot in the list."; err.hidden = false; $("f-title").focus(); return; }
+      const btn = $("f-submit"); btn.disabled = true; btn.textContent = "Submitting…"; err.hidden = true;
+      try {
+        let photoId = null;
+        const file = $("f-photo")?.files?.[0];
+        if (file && S.assets) {
+          if (file.size > 20 * 1024 * 1024) throw { message: "That photo is over 20 MB. Pick a smaller one." };
+          const up = await S.assets.upload(file);
+          photoId = up.id;
+        }
+        const ref = S.db.collection("tickets").doc();
+        const kind = form.querySelector('input[name="kind"]:checked')?.value === "tech" ? "tech" : "repair";
+        await ref.set({
+          kind, device: kind === "tech" ? $("f-device").value.trim() : "",
+          title, room: $("f-room").value, category: $("f-cat").value,
+          urgency: form.querySelector('input[name="urg"]:checked')?.value || "routine",
+          description: $("f-desc").value.trim(), availability: $("f-when").value.trim(),
+          okToEnter: $("f-enter").checked, photoId, createdBy: S.me || null, createdAt: Date.now()
+        });
+        closeOverlay();
+        toast("Work order submitted");
+      } catch (ex) {
+        btn.disabled = false; btn.textContent = "Submit work order";
+        const code = ex && ex.code;
+        err.textContent = code === "invalid_argument" ? "You have view-only access, so you can't submit orders. Ask the house owner to make you a Contributor."
+          : code === "quota_exceeded" ? "The work-order store is full. Ask the owner to delete some old fixed orders."
+          : (ex && ex.message) || "The order didn't go through. Check your connection and try again.";
+        err.hidden = false;
+      }
+    });
+    showOverlay(h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "formTitle" },
+      h("div", { class: "sheet-head" }, h("h2", { id: "formTitle", text: "New work order" }),
+        h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeOverlay, text: "×" })),
+      form), true);
+    setKind("repair");
+    setTimeout(() => $("f-title")?.focus(), 30);
+  }
+  $("newBtn").addEventListener("click", openForm);
+
+  // ---------- Detail ----------
+  function openDetail(id) {
+    if (S.notesUnsub) { S.notesUnsub(); S.notesUnsub = null; }
+    S.openId = id; S.notes = [];
+    renderDetail();
+    try {
+      S.notesUnsub = S.db.collection("tickets/" + id + "/notes").orderBy("at", "asc").onSnapshot(snap => {
+        S.notes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        resolveNames(S.notes.map(n => n.by));
+        renderDetail(true);
+      }, () => {});
+    } catch (e) {}
+  }
+
+  function renderDetail(keepFocus) {
+    const t = S.tickets.get(S.openId);
+    if (!t) { if (S.openId) closeOverlay(); return; }
+    const draft = $("d-note")?.value || "";
+    const statusDraft = $("d-statusnote")?.value || "";
+    const st = statusOf(t.id);
+    const sdoc = S.status.get(t.id) || {};
+    const u = URGENCY[t.urgency] ? t.urgency : "routine";
+
+    const items = [{ at: t.createdAt, by: t.createdBy, kind: "status", text: "Submitted the work order" }];
+    for (const l of Array.isArray(sdoc.log) ? sdoc.log : []) items.push({ at: l.at, by: l.by, kind: "status", text: "Marked " + (STATUS[l.status] || "updated") + (l.text ? "\n" + str(l.text, 2000) : "") });
+    for (const n of S.notes) items.push({ at: n.at, by: n.by, kind: "note", text: str(n.text, 2000) });
+    items.sort((a, b) => (a.at || 0) - (b.at || 0));
+
+    const facts = h("dl", { class: "facts" },
+      fact("Request", KINDS[kindOf(t)].label), fact("Type", str(t.category, 40)),
+      fact("Where", str(t.room, 40)), kindOf(t) === "tech" ? fact("Device", str(t.device, 60)) : null,
+      fact("Reported by", nameOf(t.createdBy)), fact("Reported", when(t.createdAt)),
+      fact("Best time", str(t.availability, 120) || "Any time"),
+      fact("Okay to enter", t.okToEnter ? "Yes, even when they're out" : "Only when they're home"));
+
+    let desk = null;
+    if (S.canEdit) {
+      const sel = h("select", { id: "d-status", "aria-label": "New status" }, Object.entries(STATUS).map(([k, v]) => h("option", { value: k, text: v, selected: k === st })));
+      const note = h("input", { type: "text", id: "d-statusnote", maxlength: "300", placeholder: "Note for the resident (optional)" });
+      note.value = statusDraft;
+      const save = h("button", { class: "btn primary", type: "button", text: "Update status" });
+      save.addEventListener("click", async () => {
+        const next = sel.value, text = note.value.trim();
+        if (next === st && !text) return;
+        save.disabled = true;
+        try {
+          const log = (Array.isArray(sdoc.log) ? sdoc.log : []).slice(-60);
+          log.push({ at: Date.now(), by: S.me || null, status: next, text });
+          await S.db.doc("office/status/t/" + t.id).set({ status: next, updatedAt: Date.now(), log });
+          toast("Status set to " + STATUS[next]);
+        } catch (e) { toast("The status didn't save. Try again."); save.disabled = false; }
+      });
+      const del = h("button", { class: "btn danger", type: "button", text: "Delete order" });
+      del.addEventListener("click", async () => {
+        if (!del.classList.contains("armed")) { del.classList.add("armed"); del.textContent = "Tap again to delete for good"; setTimeout(() => { del.classList.remove("armed"); del.textContent = "Delete order"; }, 4000); return; }
+        del.disabled = true;
+        try {
+          for (const n of S.notes) await S.db.doc("tickets/" + t.id + "/notes/" + n.id).delete();
+          await S.db.doc("office/status/t/" + t.id).delete();
+          await S.db.doc("tickets/" + t.id).delete();
+          closeOverlay(); toast("Work order deleted");
+        } catch (e) { toast("Couldn't delete it. Try again."); del.disabled = false; }
+      });
+      desk = h("div", { class: "desk" }, h("span", { class: "label", text: "Maintenance desk" }),
+        h("div", { class: "line" }, sel, save), note, h("div", { class: "line" }, del));
+    }
+
+    let addNote = null;
+    if (S.canWrite) {
+      const ta = h("textarea", { id: "d-note", maxlength: "2000", placeholder: "Add an update: it got worse, it's fixed itself, a question…" });
+      ta.value = draft;
+      const btn = h("button", { class: "btn", type: "button", text: "Add note" });
+      btn.addEventListener("click", async () => {
+        const text = ta.value.trim(); if (!text) return;
+        btn.disabled = true;
+        try {
+          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, at: Date.now() });
+          ta.value = "";
+        } catch (e) { toast(e && e.code === "invalid_argument" ? "You have view-only access, so you can't add notes." : "The note didn't save. Try again."); }
+        btn.disabled = false;
+      });
+      addNote = h("div", { class: "add-note" }, ta, h("div", { class: "form-actions" }, btn));
+    }
+
+    const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "dTitle" },
+      h("div", { class: "sheet-head" },
+        h("div", { style: "display:flex;flex-direction:column;gap:8px;min-width:0" },
+          h("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" },
+            h("span", { class: "mono label", text: woNumber(t) }), h("span", { class: "chip u-" + u, text: URGENCY[u].label }), h("span", { class: "pill s-" + st, text: STATUS[st] })),
+          h("h2", { id: "dTitle", text: str(t.title, 120) || "Untitled" })),
+        h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeOverlay, text: "×" })),
+      facts,
+      t.description ? h("p", { class: "desc", text: str(t.description, 4000) }) : null,
+      typeof t.photoId === "string" && /^[0-9a-f]{32}$/.test(t.photoId) ? h("img", { class: "photo", src: "/_blob/" + t.photoId, alt: "Photo of the problem" }) : null,
+      desk,
+      h("div", { style: "display:flex;flex-direction:column;gap:12px" }, h("span", { class: "label", text: "Activity" }),
+        h("ul", { class: "timeline" }, items.map(i => h("li", { class: i.kind },
+          h("span", { class: "dot", "aria-hidden": "true" }),
+          h("div", null, h("div", { class: "who", text: nameOf(i.by) + " · " + when(i.at) }), h("div", { class: "txt", text: i.text })))))),
+      addNote);
+
+    const existing = $("overlay").querySelector(".scrim");
+    if (existing && !existing.classList.contains("center")) {
+      const hadFocus = document.activeElement && document.activeElement.id;
+      existing.replaceChildren(sheet);
+      if (keepFocus && hadFocus && $(hadFocus)) $(hadFocus).focus();
+    } else showOverlay(sheet, false);
+  }
+  function fact(k, v) { return h("div", null, h("dt", { class: "label", text: k }), h("dd", { text: v || "—" })); }
+
+  // ---------- Boot ----------
+  async function boot() {
+    const C = window.claude;
+    if (!C || !C.use) { S.failed = true; render(); return; }
+    const [db, user, assets] = await Promise.all([C.use("db"), C.use("user"), C.use("assets")]);
+    S.user = user; S.assets = assets;
+    if (!db) { S.failed = true; $("newBtn").hidden = true; render(); return; }
+    S.db = db;
+    if (user) {
+      try { S.me = await user.id(); } catch (e) {}
+      try { S.canEdit = !!(await user.canEdit()); } catch (e) {}
+      try { const w = await user.can("data.write"); S.canWrite = w !== false; } catch (e) {}
+    }
+    if (!S.canWrite) $("newBtn").hidden = true;
+    $("roleLine").textContent = S.canEdit ? "You're on the maintenance desk: open an order to update its status."
+      : S.canWrite ? "Your orders go straight to whoever handles repairs." : "You have view-only access.";
+
+    let gotTickets = false;
+    const timer = setTimeout(() => { if (!gotTickets) { S.stale = true; render(); } }, 10000);
+    db.collection("tickets").orderBy("createdAt", "desc").limit(500).onSnapshot(snap => {
+      S.tickets = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      if (!snap.metadata.fromCache) { gotTickets = true; clearTimeout(timer); }
+      S.loaded = true; S.stale = false;
+      resolveNames([...S.tickets.values()].map(t => t.createdBy));
+      render();
+      if (S.openId) renderDetail(true);
+    }, () => { clearTimeout(timer); S.failed = !S.loaded; render(); });
+    db.collection("office/status/t").onSnapshot(snap => {
+      S.status = new Map(snap.docs.map(d => [d.id, d.data()]));
+      const ids = []; for (const s of S.status.values()) for (const l of (s.log || [])) ids.push(l.by);
+      resolveNames(ids);
+      render();
+      if (S.openId) renderDetail(true);
+    }, () => {});
+  }
+  boot();
+  setInterval(() => { if (S.loaded) render(); }, 60000);
+})();
+</script>
