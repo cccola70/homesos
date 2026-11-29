@@ -224,7 +224,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     repair: { label: "Home repair", prefix: "WO", title: "e.g. Kitchen faucet drips when off",
       cats: ["Plumbing", "Electrical", "Appliance", "Heating / cooling", "Doors & windows", "Walls & floors", "Pests", "Furniture", "Other"] },
     tech: { label: "Tech help", prefix: "IT", title: "e.g. Install Microsoft Office on my laptop",
-      cats: ["Software install / setup", "New computer setup", "Wi-Fi / internet", "Printer / scanner", "Phone / tablet", "TV / streaming", "Smart home", "Accounts & passwords", "Slow or broken computer", "Other tech"] }
+      cats: ["Software install / setup", "Hardware install / setup", "New computer setup", "Wi-Fi / internet", "Printer / scanner", "Phone / tablet", "TV / streaming", "Smart home", "Accounts & passwords", "Slow or broken computer", "Other tech"] }
   };
   const kindOf = (t) => (t && t.kind === "tech" ? "tech" : "repair");
   const DAY = 86400000;
@@ -275,6 +275,9 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     return s && STATUS[s.status] ? s.status : "new";
   };
   const nameOf = (id) => (id && S.names[id]) || (id && id === S.me ? "You" : "Someone");
+  const reporterOf = (t) => str(t.reporterName, 60) || nameOf(t.createdBy);
+  function savedName() { try { return localStorage.getItem("hwo_name") || ""; } catch (e) { return ""; } }
+  function rememberName(n) { try { localStorage.setItem("hwo_name", n); } catch (e) {} }
 
   async function resolveNames(ids) {
     if (!S.user || !S.user.profiles) return;
@@ -356,7 +359,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         h("span", { class: "main" },
           h("span", { class: "t", text: str(t.title, 120) || "Untitled" }),
           h("span", { class: "meta" }, kindOf(t) === "tech" ? h("span", { class: "kind-tag", text: "Tech" }) : null,
-            [str(t.category, 40), str(t.device, 60) || str(t.room, 40), nameOf(t.createdBy)].filter(Boolean).join(" · "))),
+            [str(t.category, 40), str(t.device, 60) || str(t.room, 40), reporterOf(t)].filter(Boolean).join(" · "))),
         h("span", { class: "pill s-" + st, text: STATUS[st] }),
         h("span", { class: "age", text: ago(t.createdAt) }));
     }));
@@ -397,6 +400,8 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       $("f-title-label") && ($("f-title-label").textContent = k === "tech" ? "What do you need help with?" : "What needs fixing?");
     };
     const form = h("form", { novalidate: true },
+      h("label", { class: "field" }, h("span", { text: "Your name" }),
+        h("input", { type: "text", id: "f-name", maxlength: "60", required: true, autocomplete: "name", placeholder: "Who's putting in this order?" })),
       h("fieldset", null, h("legend", { text: "What kind of request?" }),
         h("div", { class: "urg kinds" }, Object.entries(KINDS).map(([k, v]) =>
           h("label", null, h("input", { type: "radio", name: "kind", value: k, id: "f-kind-" + k, checked: k === "repair", onchange: () => setKind(k) }),
@@ -427,6 +432,8 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const title = $("f-title").value.trim();
+      const reporterName = $("f-name").value.trim();
+      if (!reporterName) { err.textContent = "Add your name so whoever fixes it knows who to ask."; err.hidden = false; $("f-name").focus(); return; }
       if (!title) { err.textContent = "Give the order a short title so it's easy to spot in the list."; err.hidden = false; $("f-title").focus(); return; }
       const btn = $("f-submit"); btn.disabled = true; btn.textContent = "Submitting…"; err.hidden = true;
       try {
@@ -440,18 +447,19 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         const ref = S.db.collection("tickets").doc();
         const kind = form.querySelector('input[name="kind"]:checked')?.value === "tech" ? "tech" : "repair";
         await ref.set({
-          kind, device: kind === "tech" ? $("f-device").value.trim() : "",
+          kind, reporterName, device: kind === "tech" ? $("f-device").value.trim() : "",
           title, room: $("f-room").value, category: $("f-cat").value,
           urgency: form.querySelector('input[name="urg"]:checked')?.value || "routine",
           description: $("f-desc").value.trim(), availability: $("f-when").value.trim(),
           okToEnter: $("f-enter").checked, photoId, createdBy: S.me || null, createdAt: Date.now()
         });
+        rememberName(reporterName);
         closeOverlay();
         toast("Work order submitted");
       } catch (ex) {
         btn.disabled = false; btn.textContent = "Submit work order";
         const code = ex && ex.code;
-        err.textContent = code === "invalid_argument" ? "You have view-only access, so you can't submit orders. Ask the house owner to make you a Contributor."
+        err.textContent = code === "invalid_argument" ? "Your access lets you view orders but not submit them. Ask the house owner to give you edit access."
           : code === "quota_exceeded" ? "The work-order store is full. Ask the owner to delete some old fixed orders."
           : (ex && ex.message) || "The order didn't go through. Check your connection and try again.";
         err.hidden = false;
@@ -462,7 +470,9 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeOverlay, text: "×" })),
       form), true);
     setKind("repair");
-    setTimeout(() => $("f-title")?.focus(), 30);
+    const known = savedName() || (S.me && S.names[S.me]) || "";
+    $("f-name").value = known;
+    setTimeout(() => $(known ? "f-title" : "f-name")?.focus(), 30);
   }
   $("newBtn").addEventListener("click", openForm);
 
@@ -489,15 +499,15 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     const sdoc = S.status.get(t.id) || {};
     const u = URGENCY[t.urgency] ? t.urgency : "routine";
 
-    const items = [{ at: t.createdAt, by: t.createdBy, kind: "status", text: "Submitted the work order" }];
+    const items = [{ at: t.createdAt, by: t.createdBy, name: str(t.reporterName, 60), kind: "status", text: "Submitted the work order" }];
     for (const l of Array.isArray(sdoc.log) ? sdoc.log : []) items.push({ at: l.at, by: l.by, kind: "status", text: "Marked " + (STATUS[l.status] || "updated") + (l.text ? "\n" + str(l.text, 2000) : "") });
-    for (const n of S.notes) items.push({ at: n.at, by: n.by, kind: "note", text: str(n.text, 2000) });
+    for (const n of S.notes) items.push({ at: n.at, by: n.by, name: str(n.name, 60), kind: "note", text: str(n.text, 2000) });
     items.sort((a, b) => (a.at || 0) - (b.at || 0));
 
     const facts = h("dl", { class: "facts" },
       fact("Request", KINDS[kindOf(t)].label), fact("Type", str(t.category, 40)),
       fact("Where", str(t.room, 40)), kindOf(t) === "tech" ? fact("Device", str(t.device, 60)) : null,
-      fact("Reported by", nameOf(t.createdBy)), fact("Reported", when(t.createdAt)),
+      fact("Reported by", reporterOf(t)), fact("Reported", when(t.createdAt)),
       fact("Best time", str(t.availability, 120) || "Any time"),
       fact("Okay to enter", t.okToEnter ? "Yes, even when they're out" : "Only when they're home"));
 
@@ -542,7 +552,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         const text = ta.value.trim(); if (!text) return;
         btn.disabled = true;
         try {
-          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, at: Date.now() });
+          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, name: savedName(), at: Date.now() });
           ta.value = "";
         } catch (e) { toast(e && e.code === "invalid_argument" ? "You have view-only access, so you can't add notes." : "The note didn't save. Try again."); }
         btn.disabled = false;
@@ -564,7 +574,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       h("div", { style: "display:flex;flex-direction:column;gap:12px" }, h("span", { class: "label", text: "Activity" }),
         h("ul", { class: "timeline" }, items.map(i => h("li", { class: i.kind },
           h("span", { class: "dot", "aria-hidden": "true" }),
-          h("div", null, h("div", { class: "who", text: nameOf(i.by) + " · " + when(i.at) }), h("div", { class: "txt", text: i.text })))))),
+          h("div", null, h("div", { class: "who", text: (i.name || nameOf(i.by)) + " · " + when(i.at) }), h("div", { class: "txt", text: i.text })))))),
       addNote);
 
     const existing = $("overlay").querySelector(".scrim");
@@ -586,12 +596,12 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     S.db = db;
     if (user) {
       try { S.me = await user.id(); } catch (e) {}
-      try { S.canEdit = !!(await user.canEdit()); } catch (e) {}
+      try { S.canEdit = !!(await user.isOwner()); } catch (e) {}
       try { const w = await user.can("data.write"); S.canWrite = w !== false; } catch (e) {}
     }
     if (!S.canWrite) $("newBtn").hidden = true;
     $("roleLine").textContent = S.canEdit ? "You're on the maintenance desk: open an order to update its status."
-      : S.canWrite ? "Your orders go straight to whoever handles repairs." : "You have view-only access.";
+      : S.canWrite ? "Your orders go straight to whoever handles repairs." : "You can see orders but not submit them. Ask the house owner for access.";
 
     let gotTickets = false;
     const timer = setTimeout(() => { if (!gotTickets) { S.stale = true; render(); } }, 10000);
