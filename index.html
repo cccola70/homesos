@@ -65,7 +65,7 @@ header.top p { margin: 4px 0 0; color: var(--muted); max-width: 52ch; }
   background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; box-shadow: var(--shadow); }
 .savebar .hint { margin-right: auto; }
 .people { display: flex; flex-direction: column; gap: 10px; }
-.person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, .8fr) auto; gap: 8px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, .8fr) minmax(0, .9fr) auto; gap: 8px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
 .person .flags { grid-column: 1 / -1; display: flex; gap: 14px; flex-wrap: wrap; font-size: .9rem; }
 .person .flags label { display: flex; gap: 6px; align-items: center; }
 .person input[type="email"] { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 9px 11px; }
@@ -555,8 +555,26 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     return {
       enabled: S.settings.enabled !== false,
       rows: people().map(p => ({ id: p.id, name: str(p.name, 60), email: str(S.emails[p.id], 120), room: str(p.room, 40),
-        repair: !!p.repair, tech: !!p.tech, all: !!p.all }))
+        role: p.role === "staff" ? "staff" : "resident", repair: !!p.repair, tech: !!p.tech, all: !!p.all })),
+      links: {}
     };
+  }
+  // People who placed orders under a typed name and aren't users yet.
+  function orderSuggestions(d) {
+    const known = new Set(d.rows.map(r => r.name.trim().toLowerCase()).filter(Boolean));
+    const linked = new Set(Object.values(d.links).flat());
+    const map = new Map();
+    for (const t of [...S.tickets.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))) {
+      if (t.reporterId || linked.has(t.id)) continue;
+      const name = str(t.reporterName, 60).trim(); if (!name) continue;
+      const key = name.toLowerCase(); if (known.has(key)) continue;
+      const s = map.get(key) || { name, email: "", room: "", ids: [] };
+      s.ids.push(t.id);
+      if (EMAIL_RE.test(str(t.reporterEmail, 120))) s.email = str(t.reporterEmail, 120);
+      if (t.room && ROOMS.includes(t.room)) s.room = t.room;
+      map.set(key, s);
+    }
+    return [...map.values()];
   }
   function setView(v) {
     S.view = S.canEdit && v === "users" ? "users" : "orders";
@@ -568,7 +586,11 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     if (location.hash !== want) { try { history.replaceState(null, "", want || location.pathname + location.search); } catch (e) {} }
   }
   document.querySelectorAll("#viewTabs button").forEach(b => b.addEventListener("click", () => setView(b.dataset.v)));
-  window.addEventListener("hashchange", () => setView(location.hash === "#users" ? "users" : "orders"));
+  window.addEventListener("hashchange", () => {
+    const m = /^#order-([A-Za-z0-9_-]+)$/.exec(location.hash);
+    if (m) { if (S.tickets.has(m[1])) openDetail(m[1]); return; }
+    setView(location.hash === "#users" ? "users" : "orders");
+  });
 
   function userStats(id) {
     const all = [...S.tickets.values()];
@@ -610,6 +632,10 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         const rm = h("select", { id: "u-room-" + r.id, "aria-label": "Their room" },
           h("option", { value: "", text: "Room (optional)" }), ROOMS.map(x => h("option", { value: x, text: x, selected: x === r.room })));
         rm.addEventListener("change", () => { r.room = rm.value; markDirty(); });
+        const role = h("select", { id: "u-role-" + r.id, "aria-label": "Role" },
+          h("option", { value: "resident", text: "Resident", selected: r.role !== "staff" }),
+          h("option", { value: "staff", text: "Maintenance / helper", selected: r.role === "staff" }));
+        role.addEventListener("change", () => { r.role = role.value; markDirty(); });
         const del = h("button", { class: "x", type: "button", "aria-label": "Remove " + (r.name || "user"), text: "×" });
         del.addEventListener("click", () => {
           if (del.dataset.armed) { d.rows.splice(i, 1); markDirty(); drawRows(); return; }
@@ -617,28 +643,46 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
           setTimeout(() => { if (del.isConnected) { delete del.dataset.armed; del.textContent = "×"; } }, 3000);
         });
         const st = userStats(r.id);
-        return h("div", { class: "person" }, nm, em, rm, del,
-          h("div", { class: "flags" }, h("span", { class: "label", text: "Handles" }),
+        return h("div", { class: "person" }, nm, em, rm, role, del,
+          h("div", { class: "flags" }, h("span", { class: "label", text: "Also handles" }),
             flag(r, "repair", "Home repair"), flag(r, "tech", "Tech help"), flag(r, "all", "Copy on every email")),
           h("div", { class: "stats", text: st.placed + " order" + (st.placed === 1 ? "" : "s") + " placed · " + st.assigned + " open assigned to them" }));
       }));
     }
     drawRows();
 
-    const add = h("button", { class: "btn", type: "button", text: "+ Add user", onclick: () => {
-      d.rows.push({ id: newId(), name: "", email: "", room: "", repair: false, tech: false, all: false });
+    const suggest = h("div", { class: "panel", hidden: true });
+    function drawSuggestions() {
+      const sug = orderSuggestions(d);
+      suggest.hidden = !sug.length;
+      suggest.replaceChildren(h("span", { class: "label", text: "Placed orders but not on the list" }),
+        h("p", { class: "hint", text: "Add them as residents so status updates reach them and their orders link to their name." }),
+        ...sug.map(s => h("div", { class: "line", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
+          h("span", { style: "font-weight:600", text: s.name }),
+          h("span", { class: "hint", text: [s.email || "no email given", s.room, s.ids.length + " order" + (s.ids.length === 1 ? "" : "s")].filter(Boolean).join(" · ") }),
+          h("button", { class: "btn", type: "button", style: "margin-left:auto", text: "Add as resident", onclick: () => {
+            const id = newId();
+            d.rows.push({ id, name: s.name, email: s.email, room: s.room, role: "resident", repair: false, tech: false, all: false });
+            d.links[id] = s.ids; markDirty(); drawRows(); drawSuggestions();
+          } }))));
+    }
+    drawSuggestions();
+
+    const add = h("button", { class: "btn", type: "button", text: "+ Add person", onclick: () => {
+      d.rows.push({ id: newId(), name: "", email: "", room: "", role: "resident", repair: false, tech: false, all: false });
       markDirty(); drawRows(); list.querySelector(".person:last-child input")?.focus();
     } });
 
     $("usersView").replaceChildren(
       h("div", { class: "users-head" },
         h("div", null, h("h2", { text: "Users" }),
-          h("p", { text: "Everyone in the house. Residents pick their name when they put in an order, so updates reach the right email. Orders go to the people who handle that kind of request; the first of them is assigned automatically." })),
+          h("p", { text: "Residents and the people who fix things. Residents pick their name when they put in an order and get emails when its status changes or someone comments. Orders go to whoever handles that kind of request; the first of them is assigned automatically." })),
         add),
+      suggest,
       list,
       h("div", { class: "panel" },
         h("label", { class: "check" }, enabled, h("span", null, h("b", { text: "Send email notifications" }))),
-        h("p", { class: "hint", text: "Emails go out from your Gmail at 8am and 6pm while the Claude desktop app is open: new orders to whoever handles them, status changes and comments to the person who placed the order and whoever is assigned." })),
+        h("p", { class: "hint", text: "Emails go out from your Gmail at 8am and 6pm while the Claude desktop app is open: new orders to whoever handles them, an \"order received\" note to the resident who placed it, and status changes and comments to that resident and whoever is assigned." })),
       h("p", { class: "hint", text: "Adding someone here doesn't let them open this page. Invite them as an Editor from the Share menu. Only you can see email addresses; everyone with access sees names, so they know who's assigned." }),
       err,
       h("div", { class: "savebar", id: "u-savebar" }));
@@ -664,8 +708,13 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     err.hidden = true; btn.disabled = true;
     try {
       await S.db.doc("office/settings").set({ enabled: d.enabled, updatedAt: Date.now(),
-        people: d.rows.map(r => ({ id: r.id, name: r.name, room: r.room, repair: r.repair, tech: r.tech, all: r.all })) });
+        people: d.rows.map(r => ({ id: r.id, name: r.name, room: r.room, role: r.role, repair: r.repair, tech: r.tech, all: r.all })) });
       await S.db.doc("office/private").set({ emails: Object.fromEntries(d.rows.filter(r => r.email).map(r => [r.id, r.email])) });
+      for (const [pid, ids] of Object.entries(d.links || {})) {
+        if (!d.rows.some(r => r.id === pid)) continue;
+        for (const tid of ids) { try { await S.db.doc("tickets/" + tid).update({ reporterId: pid }); } catch (e) {} }
+      }
+      d.links = {};
       S.dirty = false; toast("Users saved"); renderSavebar();
     } catch (e) { btn.disabled = false; err.textContent = "The changes didn't save. Try again."; err.hidden = false; }
   }
@@ -733,7 +782,8 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         try {
           const now = Date.now();
           const log = (Array.isArray(sdoc.log) ? sdoc.log : []).slice(-60);
-          const entry = { at: now, by: S.me || null, status: next, statusChanged, text };
+          const sp = savedPerson();
+          const entry = { at: now, by: S.me || null, status: next, statusChanged, text, personId: sp && sp !== "other" ? sp : null };
           if (assignChanged) entry.assigneeId = nextAssign === "auto" ? (def || "none") : nextAssign;
           log.push(entry);
           const doc = { status: next, updatedAt: now, log };
@@ -763,21 +813,42 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
 
     let addNote = null;
     if (S.canWrite) {
-      const ta = h("textarea", { id: "d-note", maxlength: "2000", placeholder: "Add an update: it got worse, it's fixed itself, a question…" });
+      const ta = h("textarea", { id: "d-note", maxlength: "2000", placeholder: "Ask a question, answer one, or add an update…" });
       ta.value = draft;
-      const btn = h("button", { class: "btn", type: "button", text: "Add note" });
+      const ppl = people();
+      const asSel = ppl.length ? h("select", { id: "d-as", "aria-label": "Commenting as" },
+        ppl.map(p => h("option", { value: p.id, text: personName(p.id) })), h("option", { value: "other", text: "Someone else" })) : null;
+      const asName = h("input", { type: "text", id: "d-asname", maxlength: "60", placeholder: "Your name", "aria-label": "Your name" });
+      asName.value = savedName();
+      const syncAs = () => { asName.hidden = !!asSel && asSel.value !== "other"; };
+      if (asSel) {
+        const sp = savedPerson();
+        if (sp && [...asSel.options].some(o => o.value === sp)) asSel.value = sp; else asSel.value = "other";
+        asSel.addEventListener("change", syncAs);
+      }
+      syncAs();
+      const btn = h("button", { class: "btn primary", type: "button", text: "Post comment" });
       btn.addEventListener("click", async () => {
         const text = ta.value.trim(); if (!text) return;
+        const pid = asSel && asSel.value !== "other" ? asSel.value : null;
+        const name = pid ? personName(pid) : asName.value.trim();
+        if (!name) { toast("Add your name so people know who's commenting."); asName.focus(); return; }
         btn.disabled = true;
         try {
           const at = Date.now();
-          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, name: savedName(), at });
+          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, name, personId: pid, at });
           ta.value = "";
+          rememberPerson(pid || "other"); rememberName(name);
           try { await S.db.doc("tickets/" + t.id).update({ lastNoteAt: at }); } catch (e) {}
-        } catch (e) { toast(e && e.code === "invalid_argument" ? "You have view-only access, so you can't add notes." : "The note didn't save. Try again."); }
+          toast("Comment posted. Everyone on this order will get an email.");
+        } catch (e) { toast(e && e.code === "invalid_argument" ? "Your access lets you view orders but not comment. Ask the house owner for edit access." : "The comment didn't save. Try again."); }
         btn.disabled = false;
       });
-      addNote = h("div", { class: "add-note" }, ta, h("div", { class: "form-actions" }, btn));
+      addNote = h("div", { class: "add-note" },
+        h("span", { class: "label", text: "Reply or comment" }),
+        h("div", { class: "two" }, asSel ? h("label", { class: "field" }, h("span", { text: "Commenting as" }), asSel) : null, asName),
+        ta,
+        h("div", { class: "form-actions" }, h("small", { class: "hint", style: "margin-right:auto", text: "The person who placed the order, whoever is assigned and anyone who has commented get an email." }), btn));
     }
 
     const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "dTitle" },
@@ -843,7 +914,9 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     db.collection("tickets").orderBy("createdAt", "desc").limit(500).onSnapshot(snap => {
       S.tickets = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
       if (!snap.metadata.fromCache) { gotTickets = true; clearTimeout(timer); }
+      const firstLoad = !S.loaded;
       S.loaded = true; S.stale = false;
+      if (firstLoad) { const m = /^#order-([A-Za-z0-9_-]+)$/.exec(location.hash); if (m && S.tickets.has(m[1])) setTimeout(() => openDetail(m[1]), 0); }
       resolveNames([...S.tickets.values()].map(t => t.createdBy));
       render();
       if (S.openId) renderDetail(true);
