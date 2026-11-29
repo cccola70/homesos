@@ -52,12 +52,24 @@ button { cursor: pointer; }
 header.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
 header.top p { margin: 4px 0 0; color: var(--muted); max-width: 52ch; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.orders-view { display: flex; flex-direction: column; gap: 22px; }
+.view-tabs { align-self: flex-start; }
+.view-tabs button { padding: 8px 16px; }
+.users { display: flex; flex-direction: column; gap: 16px; }
+.users-head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-end; }
+.users-head p { margin: 4px 0 0; color: var(--muted); max-width: 60ch; }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.person .stats { grid-column: 1 / -1; color: var(--muted); font-size: .85rem; }
+.person select { width: 100%; }
+.savebar { position: sticky; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; box-shadow: var(--shadow); }
+.savebar .hint { margin-right: auto; }
 .people { display: flex; flex-direction: column; gap: 10px; }
-.person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 8px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, .8fr) auto; gap: 8px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
 .person .flags { grid-column: 1 / -1; display: flex; gap: 14px; flex-wrap: wrap; font-size: .9rem; }
 .person .flags label { display: flex; gap: 6px; align-items: center; }
 .person input[type="email"] { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 9px 11px; }
-@media (max-width: 520px) { .person { grid-template-columns: minmax(0, 1fr) auto; } .person input[type="email"] { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 640px) { .person { grid-template-columns: minmax(0, 1fr) auto; } .person input[type="email"], .person select { grid-column: 1 / -1; } }
 .hint { color: var(--muted); font-size: .9rem; margin: 0; }
 .btn { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 9px 14px; font-weight: 600; }
 .btn:hover { border-color: var(--muted); }
@@ -188,11 +200,18 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       <p>Something broken or leaking, or need help with a computer, Wi-Fi or a new program? Put in a work order and track it until it's done.</p>
     </div>
     <div class="actions">
-      <button class="btn" id="notifBtn" type="button" hidden>Email notifications</button>
       <button class="btn primary" id="newBtn" type="button">+ New work order</button>
     </div>
   </header>
 
+  <nav class="tabs view-tabs" id="viewTabs" aria-label="Sections" hidden>
+    <button type="button" data-v="orders" aria-pressed="true">Work orders</button>
+    <button type="button" data-v="users" aria-pressed="false">Users</button>
+  </nav>
+
+  <section id="usersView" class="users" hidden></section>
+
+  <div id="ordersView" class="orders-view">
   <section class="counts" aria-label="Summary">
     <div class="count"><span class="label">Open</span><b id="cOpen">–</b></div>
     <div class="count hot"><span class="label">Emergency</span><b id="cEmerg">–</b></div>
@@ -214,6 +233,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
   <section class="ledger" id="ledger" aria-live="polite">
     <div class="empty" id="loading"><h3>Loading work orders…</h3><p>Open orders will be listed here, emergencies first.</p></div>
   </section>
+  </div>
 </div>
 
 <div id="overlay"></div>
@@ -288,7 +308,9 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     return s && STATUS[s.status] ? s.status : "new";
   };
   const nameOf = (id) => (id && S.names[id]) || (id && id === S.me ? "You" : "Someone");
-  const reporterOf = (t) => str(t.reporterName, 60) || nameOf(t.createdBy);
+  const reporterOf = (t) => (t.reporterId && personName(t.reporterId)) || str(t.reporterName, 60) || nameOf(t.createdBy);
+  function savedPerson() { try { return localStorage.getItem("hwo_person") || ""; } catch (e) { return ""; } }
+  function rememberPerson(v) { try { localStorage.setItem("hwo_person", v); } catch (e) {} }
   function savedName() { try { return localStorage.getItem("hwo_name") || ""; } catch (e) { return ""; } }
   function rememberName(n) { try { localStorage.setItem("hwo_name", n); } catch (e) {} }
   function savedEmail() { try { return localStorage.getItem("hwo_email") || ""; } catch (e) { return ""; } }
@@ -424,12 +446,25 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       const ti = $("f-title"); if (ti) ti.placeholder = KINDS[k].title;
       $("f-title-label") && ($("f-title-label").textContent = k === "tech" ? "What do you need help with?" : "What needs fixing?");
     };
-    const form = h("form", { novalidate: true },
+    const ppl = people();
+    const whoSel = ppl.length ? h("select", { id: "f-who" },
+      ppl.map(p => h("option", { value: p.id, text: personName(p.id) })), h("option", { value: "other", text: "Someone else" })) : null;
+    const otherBox = h("div", { class: "two" },
       h("label", { class: "field" }, h("span", { text: "Your name" }),
-        h("input", { type: "text", id: "f-name", maxlength: "60", required: true, autocomplete: "name", placeholder: "Who's putting in this order?" })),
+        h("input", { type: "text", id: "f-name", maxlength: "60", autocomplete: "name", placeholder: "Who's putting in this order?" })),
       h("label", { class: "field" }, h("span", { text: "Your email (optional)" }),
-        h("input", { type: "email", id: "f-email", maxlength: "120", autocomplete: "email", placeholder: "you@example.com" }),
-        h("small", { text: "Get an email when the status changes or someone comments on your order." })),
+        h("input", { type: "email", id: "f-email", maxlength: "120", autocomplete: "email", placeholder: "For status and comment emails" })));
+    const syncWho = () => {
+      const v = whoSel ? whoSel.value : "other";
+      otherBox.hidden = v !== "other";
+      const p = ppl.find(x => x.id === v);
+      if (p && p.room && $("f-room")) $("f-room").value = p.room;
+    };
+    if (whoSel) whoSel.addEventListener("change", syncWho);
+    const form = h("form", { novalidate: true },
+      whoSel ? h("label", { class: "field" }, h("span", { text: "Who's putting this in?" }), whoSel,
+        h("small", { text: "You'll get an email when the status changes or someone comments." })) : null,
+      otherBox,
       h("fieldset", null, h("legend", { text: "What kind of request?" }),
         h("div", { class: "urg kinds" }, Object.entries(KINDS).map(([k, v]) =>
           h("label", null, h("input", { type: "radio", name: "kind", value: k, id: "f-kind-" + k, checked: k === "repair", onchange: () => setKind(k) }),
@@ -460,9 +495,12 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const title = $("f-title").value.trim();
-      const reporterName = $("f-name").value.trim();
+      const who = whoSel ? whoSel.value : "other";
+      const picked = ppl.find(x => x.id === who);
+      const reporterId = picked ? picked.id : null;
+      const reporterName = picked ? personName(picked.id) : $("f-name").value.trim();
       if (!reporterName) { err.textContent = "Add your name so whoever fixes it knows who to ask."; err.hidden = false; $("f-name").focus(); return; }
-      const reporterEmail = $("f-email").value.trim();
+      const reporterEmail = picked ? "" : $("f-email").value.trim();
       if (reporterEmail && !EMAIL_RE.test(reporterEmail)) { err.textContent = "That email address doesn't look right. Fix it or leave it blank."; err.hidden = false; $("f-email").focus(); return; }
       if (!title) { err.textContent = "Give the order a short title so it's easy to spot in the list."; err.hidden = false; $("f-title").focus(); return; }
       const btn = $("f-submit"); btn.disabled = true; btn.textContent = "Submitting…"; err.hidden = true;
@@ -477,13 +515,14 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         const ref = S.db.collection("tickets").doc();
         const kind = form.querySelector('input[name="kind"]:checked')?.value === "tech" ? "tech" : "repair";
         await ref.set({
-          kind, reporterName, reporterEmail, device: kind === "tech" ? $("f-device").value.trim() : "",
+          kind, reporterId, reporterName, reporterEmail, device: kind === "tech" ? $("f-device").value.trim() : "",
           title, room: $("f-room").value, category: $("f-cat").value,
           urgency: form.querySelector('input[name="urg"]:checked')?.value || "routine",
           description: $("f-desc").value.trim(), availability: $("f-when").value.trim(),
           okToEnter: $("f-enter").checked, photoId, createdBy: S.me || null, createdAt: Date.now()
         });
-        rememberName(reporterName); rememberEmail(reporterEmail);
+        rememberName(reporterName); rememberPerson(who);
+        if (!picked) rememberEmail(reporterEmail);
         closeOverlay();
         toast("Work order submitted");
       } catch (ex) {
@@ -503,66 +542,134 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     const known = savedName() || (S.me && S.names[S.me]) || "";
     $("f-name").value = known;
     $("f-email").value = savedEmail();
+    if (whoSel) { const sp = savedPerson(); if (sp && [...whoSel.options].some(o => o.value === sp)) whoSel.value = sp; }
+    syncWho();
     setTimeout(() => $(known ? "f-title" : "f-name")?.focus(), 30);
   }
   $("newBtn").addEventListener("click", openForm);
 
-  // ---------- Email notifications (owner) ----------
-  function openSettings() {
-    const rows = people().map(p => ({ id: p.id, name: str(p.name, 60), email: str(S.emails[p.id], 120), repair: !!p.repair, tech: !!p.tech, all: !!p.all }));
-    const enabled = h("input", { type: "checkbox", id: "n-enabled" });
-    enabled.checked = S.settings.enabled !== false;
-    const list = h("div", { class: "people" });
-    const err = h("p", { class: "err", role: "alert", hidden: true });
+  // ---------- Users (owner) ----------
+  S.view = "orders"; S.draft = null; S.dirty = false;
+  const newId = () => "p" + Math.random().toString(36).slice(2, 10);
+  function draftFromStore() {
+    return {
+      enabled: S.settings.enabled !== false,
+      rows: people().map(p => ({ id: p.id, name: str(p.name, 60), email: str(S.emails[p.id], 120), room: str(p.room, 40),
+        repair: !!p.repair, tech: !!p.tech, all: !!p.all }))
+    };
+  }
+  function setView(v) {
+    S.view = S.canEdit && v === "users" ? "users" : "orders";
+    document.querySelectorAll("#viewTabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === S.view)));
+    $("ordersView").hidden = S.view !== "orders";
+    $("usersView").hidden = S.view !== "users";
+    if (S.view === "users") { if (!S.dirty) S.draft = draftFromStore(); renderUsers(); }
+    const want = S.view === "users" ? "#users" : "";
+    if (location.hash !== want) { try { history.replaceState(null, "", want || location.pathname + location.search); } catch (e) {} }
+  }
+  document.querySelectorAll("#viewTabs button").forEach(b => b.addEventListener("click", () => setView(b.dataset.v)));
+  window.addEventListener("hashchange", () => setView(location.hash === "#users" ? "users" : "orders"));
+
+  function userStats(id) {
+    const all = [...S.tickets.values()];
+    const open = all.filter(t => statusOf(t.id) !== "done");
+    return {
+      placed: all.filter(t => t.reporterId === id).length,
+      assigned: open.filter(t => assigneeOf(t) === id).length
+    };
+  }
+
+  function renderUsers() {
+    if (S.view !== "users") return;
+    const d = S.draft || (S.draft = draftFromStore());
+    const markDirty = () => { if (!S.dirty) { S.dirty = true; renderSavebar(); } };
+    const err = h("p", { class: "err", role: "alert", hidden: true, id: "u-err" });
+
+    const enabled = h("input", { type: "checkbox", id: "u-enabled" });
+    enabled.checked = d.enabled;
+    enabled.addEventListener("change", () => { d.enabled = enabled.checked; markDirty(); });
+
     const flag = (r, key, label) => {
-      const cb = h("input", { type: "checkbox", id: "p-" + key + "-" + r.id });
+      const cb = h("input", { type: "checkbox", id: "u-" + key + "-" + r.id });
       cb.checked = r[key];
-      cb.addEventListener("change", () => { r[key] = cb.checked; });
+      cb.addEventListener("change", () => { r[key] = cb.checked; markDirty(); });
       return h("label", null, cb, label);
     };
-    function draw() {
-      if (!rows.length) { list.replaceChildren(h("p", { class: "hint", text: "Nobody gets emails yet. Add the people who handle orders, and yourself if you want to hear about everything." })); return; }
-      list.replaceChildren(...rows.map((r, i) => {
-        const nm = h("input", { type: "text", id: "p-name-" + r.id, maxlength: "60", placeholder: "Name", "aria-label": "Name" });
-        nm.value = r.name; nm.addEventListener("input", () => { r.name = nm.value; });
-        const em = h("input", { type: "email", id: "p-email-" + r.id, maxlength: "120", placeholder: "name@example.com", "aria-label": "Email" });
-        em.value = r.email; em.addEventListener("input", () => { r.email = em.value; });
-        const rm = h("button", { class: "x", type: "button", "aria-label": "Remove " + (r.name || "person"), text: "×", onclick: () => { rows.splice(i, 1); draw(); } });
-        return h("div", { class: "person" }, nm, em, rm,
+    const list = h("div", { class: "people" });
+    function drawRows() {
+      if (!d.rows.length) {
+        list.replaceChildren(h("div", { class: "panel empty" }, h("h3", { text: "No users yet" }),
+          h("p", { text: "Add everyone who lives here. They'll be able to pick their name when they put in an order, and you can choose who handles repairs and tech help." })));
+        return;
+      }
+      list.replaceChildren(...d.rows.map((r, i) => {
+        const nm = h("input", { type: "text", id: "u-name-" + r.id, maxlength: "60", placeholder: "Name", "aria-label": "Name" });
+        nm.value = r.name; nm.addEventListener("input", () => { r.name = nm.value; markDirty(); });
+        const em = h("input", { type: "email", id: "u-email-" + r.id, maxlength: "120", placeholder: "name@example.com", "aria-label": "Email" });
+        em.value = r.email; em.addEventListener("input", () => { r.email = em.value; markDirty(); });
+        const rm = h("select", { id: "u-room-" + r.id, "aria-label": "Their room" },
+          h("option", { value: "", text: "Room (optional)" }), ROOMS.map(x => h("option", { value: x, text: x, selected: x === r.room })));
+        rm.addEventListener("change", () => { r.room = rm.value; markDirty(); });
+        const del = h("button", { class: "x", type: "button", "aria-label": "Remove " + (r.name || "user"), text: "×" });
+        del.addEventListener("click", () => {
+          if (del.dataset.armed) { d.rows.splice(i, 1); markDirty(); drawRows(); return; }
+          del.dataset.armed = "1"; del.textContent = "?"; del.title = "Click again to remove";
+          setTimeout(() => { if (del.isConnected) { delete del.dataset.armed; del.textContent = "×"; } }, 3000);
+        });
+        const st = userStats(r.id);
+        return h("div", { class: "person" }, nm, em, rm, del,
           h("div", { class: "flags" }, h("span", { class: "label", text: "Handles" }),
-            flag(r, "repair", "Home repair"), flag(r, "tech", "Tech help"), flag(r, "all", "Copy me on everything")));
+            flag(r, "repair", "Home repair"), flag(r, "tech", "Tech help"), flag(r, "all", "Copy on every email")),
+          h("div", { class: "stats", text: st.placed + " order" + (st.placed === 1 ? "" : "s") + " placed · " + st.assigned + " open assigned to them" }));
       }));
     }
-    draw();
-    const add = h("button", { class: "btn", type: "button", text: "+ Add person", onclick: () => {
-      rows.push({ id: "p" + Math.random().toString(36).slice(2, 10), name: "", email: "", repair: false, tech: false, all: false });
-      draw(); list.querySelector(".person:last-child input")?.focus();
+    drawRows();
+
+    const add = h("button", { class: "btn", type: "button", text: "+ Add user", onclick: () => {
+      d.rows.push({ id: newId(), name: "", email: "", room: "", repair: false, tech: false, all: false });
+      markDirty(); drawRows(); list.querySelector(".person:last-child input")?.focus();
     } });
-    const save = h("button", { class: "btn primary", type: "button", text: "Save" });
-    save.addEventListener("click", async () => {
-      for (const r of rows) {
-        r.name = r.name.trim(); r.email = r.email.trim();
-        if (!r.name) { err.textContent = "Every person needs a name."; err.hidden = false; return; }
-        if (!EMAIL_RE.test(r.email)) { err.textContent = "Check the email address for " + r.name + "."; err.hidden = false; return; }
-      }
-      err.hidden = true; save.disabled = true;
-      try {
-        await S.db.doc("office/settings").set({ enabled: enabled.checked, updatedAt: Date.now(),
-          people: rows.map(r => ({ id: r.id, name: r.name, repair: r.repair, tech: r.tech, all: r.all })) });
-        await S.db.doc("office/private").set({ emails: Object.fromEntries(rows.map(r => [r.id, r.email])) });
-        closeOverlay(); toast("Email settings saved");
-      } catch (e) { save.disabled = false; err.textContent = "The settings didn't save. Try again."; err.hidden = false; }
-    });
-    showOverlay(h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "nTitle" },
-      h("div", { class: "sheet-head" }, h("h2", { id: "nTitle", text: "Email notifications" }),
-        h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeOverlay, text: "×" })),
-      h("label", { class: "check" }, enabled, h("span", null, h("b", { text: "Send email notifications" }))),
-      h("p", { class: "hint", text: "Emails go out from your Gmail at 8am and 6pm while the Claude desktop app is open. New orders go to the people who handle that kind of request, and the first of them is assigned the order automatically. Whoever is assigned also hears about new comments. People who give an email on their order hear about status changes and comments." }),
-      list, h("div", null, add), err,
-      h("p", { class: "hint", text: "Only you can see these email addresses. Everyone with access sees the names, so they know who's assigned." }),
-      h("div", { class: "form-actions" }, h("button", { class: "btn", type: "button", onclick: closeOverlay, text: "Cancel" }), save)), true);
+
+    $("usersView").replaceChildren(
+      h("div", { class: "users-head" },
+        h("div", null, h("h2", { text: "Users" }),
+          h("p", { text: "Everyone in the house. Residents pick their name when they put in an order, so updates reach the right email. Orders go to the people who handle that kind of request; the first of them is assigned automatically." })),
+        add),
+      list,
+      h("div", { class: "panel" },
+        h("label", { class: "check" }, enabled, h("span", null, h("b", { text: "Send email notifications" }))),
+        h("p", { class: "hint", text: "Emails go out from your Gmail at 8am and 6pm while the Claude desktop app is open: new orders to whoever handles them, status changes and comments to the person who placed the order and whoever is assigned." })),
+      h("p", { class: "hint", text: "Adding someone here doesn't let them open this page. Invite them as an Editor from the Share menu. Only you can see email addresses; everyone with access sees names, so they know who's assigned." }),
+      err,
+      h("div", { class: "savebar", id: "u-savebar" }));
+    renderSavebar();
   }
-  $("notifBtn").addEventListener("click", openSettings);
+
+  function renderSavebar() {
+    const bar = $("u-savebar"); if (!bar) return;
+    const save = h("button", { class: "btn primary", type: "button", text: "Save changes", disabled: !S.dirty });
+    const discard = h("button", { class: "btn", type: "button", text: "Discard", disabled: !S.dirty,
+      onclick: () => { S.dirty = false; S.draft = draftFromStore(); renderUsers(); } });
+    save.addEventListener("click", saveUsers);
+    bar.replaceChildren(h("span", { class: "hint", text: S.dirty ? "You have unsaved changes" : "All changes saved" }), discard, save);
+  }
+
+  async function saveUsers(ev) {
+    const d = S.draft, err = $("u-err"), btn = ev.currentTarget;
+    for (const r of d.rows) {
+      r.name = r.name.trim(); r.email = r.email.trim();
+      if (!r.name) { err.textContent = "Every user needs a name."; err.hidden = false; return; }
+      if (r.email && !EMAIL_RE.test(r.email)) { err.textContent = "Check the email address for " + r.name + "."; err.hidden = false; return; }
+    }
+    err.hidden = true; btn.disabled = true;
+    try {
+      await S.db.doc("office/settings").set({ enabled: d.enabled, updatedAt: Date.now(),
+        people: d.rows.map(r => ({ id: r.id, name: r.name, room: r.room, repair: r.repair, tech: r.tech, all: r.all })) });
+      await S.db.doc("office/private").set({ emails: Object.fromEntries(d.rows.filter(r => r.email).map(r => [r.id, r.email])) });
+      S.dirty = false; toast("Users saved"); renderSavebar();
+    } catch (e) { btn.disabled = false; err.textContent = "The changes didn't save. Try again."; err.hidden = false; }
+  }
+
 
   // ---------- Detail ----------
   function openDetail(id) {
@@ -716,17 +823,20 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     $("roleLine").textContent = S.canEdit ? "You're on the maintenance desk: open an order to update its status."
       : S.canWrite ? "Your orders go straight to whoever handles repairs." : "You can see orders but not submit them. Ask the house owner for access.";
 
-    $("notifBtn").hidden = !S.canEdit;
+    $("viewTabs").hidden = !S.canEdit;
+    const refreshUsers = () => { if (S.view === "users" && !S.dirty) { S.draft = draftFromStore(); renderUsers(); } };
     db.doc("office/settings").onSnapshot(snap => {
       const d = snap.exists ? snap.data() : null;
       S.settings = d ? { enabled: d.enabled !== false, people: Array.isArray(d.people) ? d.people : [] } : { enabled: true, people: [] };
-      render();
+      render(); refreshUsers();
       if (S.openId) renderDetail(true);
     }, () => {});
     if (S.canEdit) db.doc("office/private").onSnapshot(snap => {
       const d = snap.exists ? snap.data() : null;
       S.emails = d && d.emails && typeof d.emails === "object" ? d.emails : {};
+      refreshUsers();
     }, () => {});
+    if (S.canEdit && location.hash === "#users") setView("users");
 
     let gotTickets = false;
     const timer = setTimeout(() => { if (!gotTickets) { S.stale = true; render(); } }, 10000);
