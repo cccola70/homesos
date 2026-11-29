@@ -51,6 +51,14 @@ button { cursor: pointer; }
 
 header.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
 header.top p { margin: 4px 0 0; color: var(--muted); max-width: 52ch; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.people { display: flex; flex-direction: column; gap: 10px; }
+.person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 8px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.person .flags { grid-column: 1 / -1; display: flex; gap: 14px; flex-wrap: wrap; font-size: .9rem; }
+.person .flags label { display: flex; gap: 6px; align-items: center; }
+.person input[type="email"] { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 9px 11px; }
+@media (max-width: 520px) { .person { grid-template-columns: minmax(0, 1fr) auto; } .person input[type="email"] { grid-column: 1 / -1; grid-row: 2; } }
+.hint { color: var(--muted); font-size: .9rem; margin: 0; }
 .btn { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 9px 14px; font-weight: 600; }
 .btn:hover { border-color: var(--muted); }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
@@ -158,7 +166,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
 .photo { border-radius: 10px; border: 1px solid var(--line); max-height: 320px; object-fit: contain; background: var(--bg); width: 100%; }
 .desk { border: 1px dashed var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .desk .line { display: flex; gap: 8px; flex-wrap: wrap; }
-.desk select { width: auto; flex: 1 1 180px; }
+.desk select { width: 100%; }
 .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .timeline li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 12px; }
 .timeline .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); margin-top: 6px; }
@@ -179,7 +187,10 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       <h1>House Work Orders</h1>
       <p>Something broken or leaking, or need help with a computer, Wi-Fi or a new program? Put in a work order and track it until it's done.</p>
     </div>
-    <button class="btn primary" id="newBtn" type="button">+ New work order</button>
+    <div class="actions">
+      <button class="btn" id="notifBtn" type="button" hidden>Email notifications</button>
+      <button class="btn primary" id="newBtn" type="button">+ New work order</button>
+    </div>
   </header>
 
   <section class="counts" aria-label="Summary">
@@ -233,8 +244,10 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     db: null, user: null, assets: null,
     me: null, canEdit: false, canWrite: true,
     tickets: new Map(), status: new Map(), loaded: false, stale: false, failed: false,
-    filter: "open", openId: null, notes: [], notesUnsub: null, names: {}
+    filter: "open", openId: null, notes: [], notesUnsub: null, names: {},
+    settings: { enabled: true, people: [] }, emails: {}
   };
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   const $ = (id) => document.getElementById(id);
   function h(tag, attrs, ...kids) {
@@ -278,6 +291,18 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
   const reporterOf = (t) => str(t.reporterName, 60) || nameOf(t.createdBy);
   function savedName() { try { return localStorage.getItem("hwo_name") || ""; } catch (e) { return ""; } }
   function rememberName(n) { try { localStorage.setItem("hwo_name", n); } catch (e) {} }
+  function savedEmail() { try { return localStorage.getItem("hwo_email") || ""; } catch (e) { return ""; } }
+  function rememberEmail(v) { try { localStorage.setItem("hwo_email", v); } catch (e) {} }
+
+  // ---------- People & assignment ----------
+  const people = () => (Array.isArray(S.settings.people) ? S.settings.people : []).filter(p => p && typeof p.id === "string");
+  const personName = (id) => { const p = people().find(x => x.id === id); return p ? (str(p.name, 60) || "Unnamed") : ""; };
+  function defaultAssignee(kind) { const p = people().find(x => x[kind]); return p ? p.id : null; }
+  function assigneeOf(t) {
+    const s = S.status.get(t.id);
+    if (s && typeof s.assigneeId === "string") return s.assigneeId === "none" ? null : s.assigneeId;
+    return defaultAssignee(kindOf(t));
+  }
 
   async function resolveNames(ids) {
     if (!S.user || !S.user.profiles) return;
@@ -359,7 +384,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         h("span", { class: "main" },
           h("span", { class: "t", text: str(t.title, 120) || "Untitled" }),
           h("span", { class: "meta" }, kindOf(t) === "tech" ? h("span", { class: "kind-tag", text: "Tech" }) : null,
-            [str(t.category, 40), str(t.device, 60) || str(t.room, 40), reporterOf(t)].filter(Boolean).join(" · "))),
+            [str(t.category, 40), str(t.device, 60) || str(t.room, 40), reporterOf(t), assigneeOf(t) ? "→ " + personName(assigneeOf(t)) : null].filter(Boolean).join(" · "))),
         h("span", { class: "pill s-" + st, text: STATUS[st] }),
         h("span", { class: "age", text: ago(t.createdAt) }));
     }));
@@ -402,6 +427,9 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     const form = h("form", { novalidate: true },
       h("label", { class: "field" }, h("span", { text: "Your name" }),
         h("input", { type: "text", id: "f-name", maxlength: "60", required: true, autocomplete: "name", placeholder: "Who's putting in this order?" })),
+      h("label", { class: "field" }, h("span", { text: "Your email (optional)" }),
+        h("input", { type: "email", id: "f-email", maxlength: "120", autocomplete: "email", placeholder: "you@example.com" }),
+        h("small", { text: "Get an email when the status changes or someone comments on your order." })),
       h("fieldset", null, h("legend", { text: "What kind of request?" }),
         h("div", { class: "urg kinds" }, Object.entries(KINDS).map(([k, v]) =>
           h("label", null, h("input", { type: "radio", name: "kind", value: k, id: "f-kind-" + k, checked: k === "repair", onchange: () => setKind(k) }),
@@ -434,6 +462,8 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       const title = $("f-title").value.trim();
       const reporterName = $("f-name").value.trim();
       if (!reporterName) { err.textContent = "Add your name so whoever fixes it knows who to ask."; err.hidden = false; $("f-name").focus(); return; }
+      const reporterEmail = $("f-email").value.trim();
+      if (reporterEmail && !EMAIL_RE.test(reporterEmail)) { err.textContent = "That email address doesn't look right. Fix it or leave it blank."; err.hidden = false; $("f-email").focus(); return; }
       if (!title) { err.textContent = "Give the order a short title so it's easy to spot in the list."; err.hidden = false; $("f-title").focus(); return; }
       const btn = $("f-submit"); btn.disabled = true; btn.textContent = "Submitting…"; err.hidden = true;
       try {
@@ -447,13 +477,13 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         const ref = S.db.collection("tickets").doc();
         const kind = form.querySelector('input[name="kind"]:checked')?.value === "tech" ? "tech" : "repair";
         await ref.set({
-          kind, reporterName, device: kind === "tech" ? $("f-device").value.trim() : "",
+          kind, reporterName, reporterEmail, device: kind === "tech" ? $("f-device").value.trim() : "",
           title, room: $("f-room").value, category: $("f-cat").value,
           urgency: form.querySelector('input[name="urg"]:checked')?.value || "routine",
           description: $("f-desc").value.trim(), availability: $("f-when").value.trim(),
           okToEnter: $("f-enter").checked, photoId, createdBy: S.me || null, createdAt: Date.now()
         });
-        rememberName(reporterName);
+        rememberName(reporterName); rememberEmail(reporterEmail);
         closeOverlay();
         toast("Work order submitted");
       } catch (ex) {
@@ -472,9 +502,67 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     setKind("repair");
     const known = savedName() || (S.me && S.names[S.me]) || "";
     $("f-name").value = known;
+    $("f-email").value = savedEmail();
     setTimeout(() => $(known ? "f-title" : "f-name")?.focus(), 30);
   }
   $("newBtn").addEventListener("click", openForm);
+
+  // ---------- Email notifications (owner) ----------
+  function openSettings() {
+    const rows = people().map(p => ({ id: p.id, name: str(p.name, 60), email: str(S.emails[p.id], 120), repair: !!p.repair, tech: !!p.tech, all: !!p.all }));
+    const enabled = h("input", { type: "checkbox", id: "n-enabled" });
+    enabled.checked = S.settings.enabled !== false;
+    const list = h("div", { class: "people" });
+    const err = h("p", { class: "err", role: "alert", hidden: true });
+    const flag = (r, key, label) => {
+      const cb = h("input", { type: "checkbox", id: "p-" + key + "-" + r.id });
+      cb.checked = r[key];
+      cb.addEventListener("change", () => { r[key] = cb.checked; });
+      return h("label", null, cb, label);
+    };
+    function draw() {
+      if (!rows.length) { list.replaceChildren(h("p", { class: "hint", text: "Nobody gets emails yet. Add the people who handle orders, and yourself if you want to hear about everything." })); return; }
+      list.replaceChildren(...rows.map((r, i) => {
+        const nm = h("input", { type: "text", id: "p-name-" + r.id, maxlength: "60", placeholder: "Name", "aria-label": "Name" });
+        nm.value = r.name; nm.addEventListener("input", () => { r.name = nm.value; });
+        const em = h("input", { type: "email", id: "p-email-" + r.id, maxlength: "120", placeholder: "name@example.com", "aria-label": "Email" });
+        em.value = r.email; em.addEventListener("input", () => { r.email = em.value; });
+        const rm = h("button", { class: "x", type: "button", "aria-label": "Remove " + (r.name || "person"), text: "×", onclick: () => { rows.splice(i, 1); draw(); } });
+        return h("div", { class: "person" }, nm, em, rm,
+          h("div", { class: "flags" }, h("span", { class: "label", text: "Handles" }),
+            flag(r, "repair", "Home repair"), flag(r, "tech", "Tech help"), flag(r, "all", "Copy me on everything")));
+      }));
+    }
+    draw();
+    const add = h("button", { class: "btn", type: "button", text: "+ Add person", onclick: () => {
+      rows.push({ id: "p" + Math.random().toString(36).slice(2, 10), name: "", email: "", repair: false, tech: false, all: false });
+      draw(); list.querySelector(".person:last-child input")?.focus();
+    } });
+    const save = h("button", { class: "btn primary", type: "button", text: "Save" });
+    save.addEventListener("click", async () => {
+      for (const r of rows) {
+        r.name = r.name.trim(); r.email = r.email.trim();
+        if (!r.name) { err.textContent = "Every person needs a name."; err.hidden = false; return; }
+        if (!EMAIL_RE.test(r.email)) { err.textContent = "Check the email address for " + r.name + "."; err.hidden = false; return; }
+      }
+      err.hidden = true; save.disabled = true;
+      try {
+        await S.db.doc("office/settings").set({ enabled: enabled.checked, updatedAt: Date.now(),
+          people: rows.map(r => ({ id: r.id, name: r.name, repair: r.repair, tech: r.tech, all: r.all })) });
+        await S.db.doc("office/private").set({ emails: Object.fromEntries(rows.map(r => [r.id, r.email])) });
+        closeOverlay(); toast("Email settings saved");
+      } catch (e) { save.disabled = false; err.textContent = "The settings didn't save. Try again."; err.hidden = false; }
+    });
+    showOverlay(h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "nTitle" },
+      h("div", { class: "sheet-head" }, h("h2", { id: "nTitle", text: "Email notifications" }),
+        h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeOverlay, text: "×" })),
+      h("label", { class: "check" }, enabled, h("span", null, h("b", { text: "Send email notifications" }))),
+      h("p", { class: "hint", text: "Emails go out from your Gmail at 8am and 6pm while the Claude desktop app is open. New orders go to the people who handle that kind of request, and the first of them is assigned the order automatically. Whoever is assigned also hears about new comments. People who give an email on their order hear about status changes and comments." }),
+      list, h("div", null, add), err,
+      h("p", { class: "hint", text: "Only you can see these email addresses. Everyone with access sees the names, so they know who's assigned." }),
+      h("div", { class: "form-actions" }, h("button", { class: "btn", type: "button", onclick: closeOverlay, text: "Cancel" }), save)), true);
+  }
+  $("notifBtn").addEventListener("click", openSettings);
 
   // ---------- Detail ----------
   function openDetail(id) {
@@ -500,33 +588,53 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     const u = URGENCY[t.urgency] ? t.urgency : "routine";
 
     const items = [{ at: t.createdAt, by: t.createdBy, name: str(t.reporterName, 60), kind: "status", text: "Submitted the work order" }];
-    for (const l of Array.isArray(sdoc.log) ? sdoc.log : []) items.push({ at: l.at, by: l.by, kind: "status", text: "Marked " + (STATUS[l.status] || "updated") + (l.text ? "\n" + str(l.text, 2000) : "") });
+    for (const l of Array.isArray(sdoc.log) ? sdoc.log : []) {
+      const parts = [];
+      if (l.statusChanged !== false) parts.push("Marked " + (STATUS[l.status] || "updated"));
+      if (typeof l.assigneeId === "string") parts.push(l.assigneeId === "none" ? "Unassigned the order" : "Assigned to " + (personName(l.assigneeId) || "someone"));
+      if (!parts.length) parts.push("Commented");
+      items.push({ at: l.at, by: l.by, kind: "status", text: parts.join(" · ") + (l.text ? "\n" + str(l.text, 2000) : "") });
+    }
     for (const n of S.notes) items.push({ at: n.at, by: n.by, name: str(n.name, 60), kind: "note", text: str(n.text, 2000) });
     items.sort((a, b) => (a.at || 0) - (b.at || 0));
 
     const facts = h("dl", { class: "facts" },
       fact("Request", KINDS[kindOf(t)].label), fact("Type", str(t.category, 40)),
       fact("Where", str(t.room, 40)), kindOf(t) === "tech" ? fact("Device", str(t.device, 60)) : null,
-      fact("Reported by", reporterOf(t)), fact("Reported", when(t.createdAt)),
+      fact("Reported by", reporterOf(t)), fact("Assigned to", assigneeOf(t) ? personName(assigneeOf(t)) : "Not assigned"), fact("Reported", when(t.createdAt)),
       fact("Best time", str(t.availability, 120) || "Any time"),
       fact("Okay to enter", t.okToEnter ? "Yes, even when they're out" : "Only when they're home"));
 
     let desk = null;
     if (S.canEdit) {
       const sel = h("select", { id: "d-status", "aria-label": "New status" }, Object.entries(STATUS).map(([k, v]) => h("option", { value: k, text: v, selected: k === st })));
-      const note = h("input", { type: "text", id: "d-statusnote", maxlength: "300", placeholder: "Note for the resident (optional)" });
+      const note = h("input", { type: "text", id: "d-statusnote", maxlength: "300", placeholder: "Note for the resident (optional, emailed to them)" });
       note.value = statusDraft;
-      const save = h("button", { class: "btn primary", type: "button", text: "Update status" });
+      const curAssign = typeof sdoc.assigneeId === "string" ? sdoc.assigneeId : "auto";
+      const def = defaultAssignee(kindOf(t));
+      const asel = h("select", { id: "d-assign", "aria-label": "Assigned to" },
+        h("option", { value: "auto", text: "Automatic (" + (def ? personName(def) : "nobody yet") + ")", selected: curAssign === "auto" }),
+        people().map(p => h("option", { value: p.id, text: personName(p.id), selected: curAssign === p.id })),
+        h("option", { value: "none", text: "Unassigned", selected: curAssign === "none" }));
+      if (curAssign !== "auto" && curAssign !== "none" && !people().some(p => p.id === curAssign)) asel.value = "auto";
+      const save = h("button", { class: "btn primary", type: "button", text: "Save" });
       save.addEventListener("click", async () => {
-        const next = sel.value, text = note.value.trim();
-        if (next === st && !text) return;
+        const next = sel.value, nextAssign = asel.value, text = note.value.trim();
+        const statusChanged = next !== st, assignChanged = nextAssign !== curAssign;
+        if (!statusChanged && !assignChanged && !text) return;
         save.disabled = true;
         try {
+          const now = Date.now();
           const log = (Array.isArray(sdoc.log) ? sdoc.log : []).slice(-60);
-          log.push({ at: Date.now(), by: S.me || null, status: next, text });
-          await S.db.doc("office/status/t/" + t.id).set({ status: next, updatedAt: Date.now(), log });
-          toast("Status set to " + STATUS[next]);
-        } catch (e) { toast("The status didn't save. Try again."); save.disabled = false; }
+          const entry = { at: now, by: S.me || null, status: next, statusChanged, text };
+          if (assignChanged) entry.assigneeId = nextAssign === "auto" ? (def || "none") : nextAssign;
+          log.push(entry);
+          const doc = { status: next, updatedAt: now, log };
+          if (nextAssign !== "auto") doc.assigneeId = nextAssign;
+          await S.db.doc("office/status/t/" + t.id).set(doc);
+          note.value = "";
+          toast(statusChanged ? "Status set to " + STATUS[next] : assignChanged ? "Assignment saved" : "Note saved");
+        } catch (e) { toast("That didn't save. Try again."); save.disabled = false; }
       });
       const del = h("button", { class: "btn danger", type: "button", text: "Delete order" });
       del.addEventListener("click", async () => {
@@ -540,7 +648,10 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         } catch (e) { toast("Couldn't delete it. Try again."); del.disabled = false; }
       });
       desk = h("div", { class: "desk" }, h("span", { class: "label", text: "Maintenance desk" }),
-        h("div", { class: "line" }, sel, save), note, h("div", { class: "line" }, del));
+        h("div", { class: "two" },
+          h("label", { class: "field" }, h("span", { text: "Status" }), sel),
+          h("label", { class: "field" }, h("span", { text: "Assigned to" }), asel)),
+        note, h("div", { class: "line", style: "justify-content:space-between" }, del, save));
     }
 
     let addNote = null;
@@ -552,8 +663,10 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         const text = ta.value.trim(); if (!text) return;
         btn.disabled = true;
         try {
-          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, name: savedName(), at: Date.now() });
+          const at = Date.now();
+          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, name: savedName(), at });
           ta.value = "";
+          try { await S.db.doc("tickets/" + t.id).update({ lastNoteAt: at }); } catch (e) {}
         } catch (e) { toast(e && e.code === "invalid_argument" ? "You have view-only access, so you can't add notes." : "The note didn't save. Try again."); }
         btn.disabled = false;
       });
@@ -602,6 +715,18 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     if (!S.canWrite) $("newBtn").hidden = true;
     $("roleLine").textContent = S.canEdit ? "You're on the maintenance desk: open an order to update its status."
       : S.canWrite ? "Your orders go straight to whoever handles repairs." : "You can see orders but not submit them. Ask the house owner for access.";
+
+    $("notifBtn").hidden = !S.canEdit;
+    db.doc("office/settings").onSnapshot(snap => {
+      const d = snap.exists ? snap.data() : null;
+      S.settings = d ? { enabled: d.enabled !== false, people: Array.isArray(d.people) ? d.people : [] } : { enabled: true, people: [] };
+      render();
+      if (S.openId) renderDetail(true);
+    }, () => {});
+    if (S.canEdit) db.doc("office/private").onSnapshot(snap => {
+      const d = snap.exists ? snap.data() : null;
+      S.emails = d && d.emails && typeof d.emails === "object" ? d.emails : {};
+    }, () => {});
 
     let gotTickets = false;
     const timer = setTimeout(() => { if (!gotTickets) { S.stale = true; render(); } }, 10000);
