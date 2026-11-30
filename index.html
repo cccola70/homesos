@@ -929,11 +929,24 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
           h("div", null, h("div", { class: "who", text: (i.name || nameOf(i.by)) + " · " + when(i.at) }), h("div", { class: "txt" }, withMentions(i.text))))))),
       addNote);
 
+    sheet.dataset.ticket = t.id;
     const existing = $("overlay").querySelector(".scrim");
-    if (existing && !existing.classList.contains("center")) {
-      const hadFocus = document.activeElement && document.activeElement.id;
-      existing.replaceChildren(sheet);
-      if (keepFocus && hadFocus && $(hadFocus)) $(hadFocus).focus();
+    const old = existing && !existing.classList.contains("center") ? existing.querySelector(".sheet") : null;
+    if (old) {
+      // Update the open sheet in place: no replayed slide-in, no scroll jump, focus and caret kept.
+      const sameTicket = old.dataset.ticket === t.id;
+      const active = document.activeElement;
+      const focusId = active && old.contains(active) ? active.id : null;
+      const caret = focusId && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
+      const keep = sameTicket ? { s: $("d-status")?.value, a: $("d-assign")?.value, as: $("d-as")?.value } : {};
+      const top = sameTicket ? old.scrollTop : 0;
+      old.replaceChildren(...sheet.childNodes);
+      old.dataset.ticket = t.id;
+      if (keep.s && $("d-status")) $("d-status").value = keep.s;
+      if (keep.a && $("d-assign")) $("d-assign").value = keep.a;
+      if (keep.as && $("d-as")) { $("d-as").value = keep.as; $("d-as").dispatchEvent(new Event("change")); }
+      old.scrollTop = top;
+      if (focusId && $(focusId)) { const el = $(focusId); el.focus({ preventScroll: true }); if (caret && el.setSelectionRange) try { el.setSelectionRange(caret[0], caret[1]); } catch (e) {} }
     } else showOverlay(sheet, false);
   }
   function fact(k, v) { return h("div", null, h("dt", { class: "label", text: k }), h("dd", { text: v || "—" })); }
