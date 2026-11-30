@@ -812,8 +812,9 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
           log.push(entry);
           const doc = { status: next, updatedAt: now, log };
           if (nextAssign !== "auto") doc.assigneeId = nextAssign;
-          await S.db.doc("office/status/t/" + t.id).set(doc);
           note.value = "";
+          await S.db.doc("office/status/t/" + t.id).set(doc);
+          const liveNote = $("d-statusnote"); if (liveNote && liveNote.value.trim() === text) liveNote.value = "";
           toast(statusChanged ? "Status set to " + STATUS[next] : assignChanged ? "Assignment saved" : "Note saved");
         } catch (e) { toast("That didn't save. Try again."); save.disabled = false; }
       });
@@ -890,15 +891,18 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         const name = pid ? personName(pid) : asName.value.trim();
         if (!name) { toast("Add your name so people know who's commenting."); asName.focus(); return; }
         btn.disabled = true;
+        ta.value = ""; // clear first: saving re-renders the sheet, which copies whatever is in the box
         try {
           const at = Date.now();
           const mentions = mentionsIn(text);
           await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, name, personId: pid, mentions, at });
-          ta.value = "";
+          const live = $("d-note"); if (live && live.value.trim() === text) live.value = "";
           rememberPerson(pid || "other"); rememberName(name);
           try { await S.db.doc("tickets/" + t.id).update({ lastNoteAt: at }); } catch (e) {}
           toast("Comment posted. Everyone on this order will get an email.");
-        } catch (e) { toast(e && e.code === "invalid_argument" ? "Your access lets you view orders but not comment. Ask the house owner for edit access." : "The comment didn't save. Try again."); }
+        } catch (e) {
+          const live = $("d-note"); if (live && !live.value.trim()) live.value = text;
+          toast(e && e.code === "invalid_argument" ? "Your access lets you view orders but not comment. Ask the house owner for edit access." : "The comment didn't save. Try again."); }
         btn.disabled = false;
       });
       addNote = h("div", { class: "add-note" },
