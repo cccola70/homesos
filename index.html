@@ -187,6 +187,12 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
 .timeline .txt { overflow-wrap: anywhere; white-space: pre-wrap; }
 .add-note { display: flex; flex-direction: column; gap: 8px; }
 .add-note textarea { min-height: 70px; }
+.mention-wrap { position: relative; }
+.mention-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; display: flex; flex-direction: column; }
+.mention-opt { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 7px; display: flex; justify-content: space-between; gap: 12px; }
+.mention-opt span { color: var(--muted); font-size: .85rem; }
+.mention-opt.on, .mention-opt:hover { background: var(--accent-soft); }
+.mention { color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 3px; font-weight: 600; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); background: var(--ink); color: var(--paper);
   padding: 10px 16px; border-radius: 8px; font-weight: 500; z-index: 40; box-shadow: var(--shadow); max-width: calc(100% - 32px); }
 @media (prefers-reduced-motion: no-preference) { .sheet { animation: slide .18s ease-out; } @keyframes slide { from { transform: translateX(24px); opacity: .6; } } }
@@ -319,6 +325,24 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
   // ---------- People & assignment ----------
   const people = () => (Array.isArray(S.settings.people) ? S.settings.people : []).filter(p => p && typeof p.id === "string");
   const personName = (id) => { const p = people().find(x => x.id === id); return p ? (str(p.name, 60) || "Unnamed") : ""; };
+  // @mentions: "@Full Name" for any user on the Users list.
+  function mentionsIn(text) {
+    return people().filter(p => { const n = personName(p.id); return n && text.toLowerCase().includes("@" + n.toLowerCase()); }).map(p => p.id);
+  }
+  function withMentions(text) {
+    const names = people().map(p => personName(p.id)).filter(Boolean).sort((a, b) => b.length - a.length);
+    if (!names.length || !text.includes("@")) return [text];
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp("@(" + names.map(esc).join("|") + ")", "gi");
+    const out = []; let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) out.push(text.slice(last, m.index));
+      out.push(h("span", { class: "mention", text: m[0] }));
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) out.push(text.slice(last));
+    return out;
+  }
   function defaultAssignee(kind) { const p = people().find(x => x[kind]); return p ? p.id : null; }
   function assigneeOf(t) {
     const s = S.status.get(t.id);
@@ -783,7 +807,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
           const now = Date.now();
           const log = (Array.isArray(sdoc.log) ? sdoc.log : []).slice(-60);
           const sp = savedPerson();
-          const entry = { at: now, by: S.me || null, status: next, statusChanged, text, personId: sp && sp !== "other" ? sp : null };
+          const entry = { at: now, by: S.me || null, status: next, statusChanged, text, personId: sp && sp !== "other" ? sp : null, mentions: mentionsIn(text) };
           if (assignChanged) entry.assigneeId = nextAssign === "auto" ? (def || "none") : nextAssign;
           log.push(entry);
           const doc = { status: next, updatedAt: now, log };
@@ -813,7 +837,39 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
 
     let addNote = null;
     if (S.canWrite) {
-      const ta = h("textarea", { id: "d-note", maxlength: "2000", placeholder: "Ask a question, answer one, or add an update…" });
+      const ta = h("textarea", { id: "d-note", maxlength: "2000", placeholder: "Ask a question, answer one, or add an update. Type @ to bring someone in." });
+      const menu = h("div", { class: "mention-menu", role: "listbox", hidden: true });
+      let menuItems = [], menuIdx = 0, menuStart = -1;
+      const closeMenu = () => { menu.hidden = true; menuItems = []; menuStart = -1; };
+      const pick = (p) => {
+        const before = ta.value.slice(0, menuStart), after = ta.value.slice(ta.selectionStart);
+        const ins = "@" + personName(p.id) + " ";
+        ta.value = before + ins + after;
+        const pos = before.length + ins.length; ta.setSelectionRange(pos, pos); ta.focus();
+        closeMenu();
+      };
+      const drawMenu = () => {
+        menu.replaceChildren(...menuItems.map((p, i) => h("button", { type: "button", role: "option", class: "mention-opt" + (i === menuIdx ? " on" : ""), "aria-selected": String(i === menuIdx),
+          onmousedown: (e) => { e.preventDefault(); pick(p); } },
+          h("b", { text: personName(p.id) }), h("span", { text: p.role === "staff" ? "Maintenance / helper" : "Resident" }))));
+        menu.hidden = !menuItems.length;
+      };
+      ta.addEventListener("input", () => {
+        const upto = ta.value.slice(0, ta.selectionStart);
+        const m = /(^|\s)@([^\s@]*(?: [^\s@]*)?)$/.exec(upto);
+        if (!m) { closeMenu(); return; }
+        const q = m[2].toLowerCase();
+        menuItems = people().filter(p => personName(p.id).toLowerCase().includes(q)).slice(0, 6);
+        menuStart = upto.length - m[2].length - 1; menuIdx = 0; drawMenu();
+      });
+      ta.addEventListener("keydown", (e) => {
+        if (menu.hidden) return;
+        if (e.key === "ArrowDown") { e.preventDefault(); menuIdx = (menuIdx + 1) % menuItems.length; drawMenu(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); menuIdx = (menuIdx - 1 + menuItems.length) % menuItems.length; drawMenu(); }
+        else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(menuItems[menuIdx]); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+      });
+      ta.addEventListener("blur", () => setTimeout(closeMenu, 150));
       ta.value = draft;
       const ppl = people();
       const asSel = ppl.length ? h("select", { id: "d-as", "aria-label": "Commenting as" },
@@ -836,7 +892,8 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         btn.disabled = true;
         try {
           const at = Date.now();
-          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, name, personId: pid, at });
+          const mentions = mentionsIn(text);
+          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, name, personId: pid, mentions, at });
           ta.value = "";
           rememberPerson(pid || "other"); rememberName(name);
           try { await S.db.doc("tickets/" + t.id).update({ lastNoteAt: at }); } catch (e) {}
@@ -847,8 +904,8 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       addNote = h("div", { class: "add-note" },
         h("span", { class: "label", text: "Reply or comment" }),
         h("div", { class: "two" }, asSel ? h("label", { class: "field" }, h("span", { text: "Commenting as" }), asSel) : null, asName),
-        ta,
-        h("div", { class: "form-actions" }, h("small", { class: "hint", style: "margin-right:auto", text: "The person who placed the order, whoever is assigned and anyone who has commented get an email." }), btn));
+        h("div", { class: "mention-wrap" }, ta, menu),
+        h("div", { class: "form-actions" }, h("small", { class: "hint", style: "margin-right:auto", text: "Everyone on this order gets an email: the person who placed it, whoever is assigned, anyone who has commented, and anyone you @mention." }), btn));
     }
 
     const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "dTitle" },
@@ -865,7 +922,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       h("div", { style: "display:flex;flex-direction:column;gap:12px" }, h("span", { class: "label", text: "Activity" }),
         h("ul", { class: "timeline" }, items.map(i => h("li", { class: i.kind },
           h("span", { class: "dot", "aria-hidden": "true" }),
-          h("div", null, h("div", { class: "who", text: (i.name || nameOf(i.by)) + " · " + when(i.at) }), h("div", { class: "txt", text: i.text })))))),
+          h("div", null, h("div", { class: "who", text: (i.name || nameOf(i.by)) + " · " + when(i.at) }), h("div", { class: "txt" }, withMentions(i.text))))))),
       addNote);
 
     const existing = $("overlay").querySelector(".scrim");
