@@ -3,7 +3,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>
-/* Layout: a maintenance desk — header + counts strip, filter tabs, a ledger of work-order rows; a side sheet opens one order. */
+/* Layout: a service desk — header + counts strip, filter tabs, a ledger of work-order rows; a side sheet opens one order. */
 :root {
   --bg: #eef1f4;
   --paper: #ffffff;
@@ -88,6 +88,33 @@ header.top p { margin: 4px 0 0; color: var(--muted); max-width: 52ch; }
   .count:nth-child(3) { border-left: 0; } .count:nth-child(n+3) { border-top: 1px solid var(--line); } }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.search { flex: 1 1 200px; min-width: 0; max-width: 340px; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 8px 12px; }
+.count small { color: var(--muted); font-size: .78rem; min-height: 1.2em; }
+.badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.due { font-size: .74rem; font-weight: 600; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.due.soon { color: var(--amber); }
+.due.over { color: var(--red); }
+.due-chip { display: inline-flex; font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; background: var(--slate-soft); color: var(--muted); }
+.due-chip.soon { background: var(--amber-soft); color: var(--amber); }
+.due-chip.over { background: var(--red-soft); color: var(--red); }
+.flag { font-size: .72rem; font-weight: 700; color: var(--red); white-space: nowrap; }
+.stars { color: var(--amber); letter-spacing: 1px; white-space: nowrap; }
+.tab-badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: var(--paper); font-size: .7rem; line-height: 18px; text-align: center; margin-left: 4px; }
+.callout { border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.callout.good { background: var(--green-soft); }
+.callout.good .label { color: var(--green); }
+.callout.warn { background: var(--red-soft); }
+.callout.warn .label { color: var(--red); }
+.callout p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.star-pick { display: flex; gap: 4px; }
+.star-pick button { border: 0; background: none; font-size: 1.6rem; line-height: 1; color: var(--line); padding: 2px; }
+.star-pick button.on { color: var(--amber); }
+.follow { border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 5px 12px; font-weight: 600; font-size: .85rem; }
+.follow.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.pm-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, .9fr) minmax(0, .9fr) 90px auto; gap: 8px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.pm-row .pm-foot { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: .88rem; color: var(--muted); }
+.pm-row input[type="number"] { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 9px 11px; }
+@media (max-width: 640px) { .pm-row { grid-template-columns: minmax(0, 1fr) auto; } .pm-row select, .pm-row input[type="number"] { grid-column: 1 / -1; } }
 .scope { display: flex; align-items: center; gap: 8px; }
 .scope select { width: auto; min-width: 190px; max-width: 100%; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 8px 10px; font-weight: 600; }
 .scope.active select { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
@@ -117,7 +144,7 @@ header.top p { margin: 4px 0 0; color: var(--muted); max-width: 52ch; }
   .row { grid-template-columns: 6px minmax(0, 1fr) auto; row-gap: 6px; }
   .row .num { grid-column: 2; grid-row: 1; }
   .row .main { grid-column: 2 / 4; grid-row: 2; }
-  .row .pill { grid-column: 3; grid-row: 1; justify-self: end; }
+  .row .badges { grid-column: 3; grid-row: 1; justify-self: end; flex-direction: row; align-items: center; }
   .row .age { display: none; }
   .row .stripe { grid-row: 1 / 3; }
 }
@@ -217,17 +244,19 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
 
   <nav class="tabs view-tabs" id="viewTabs" aria-label="Sections" hidden>
     <button type="button" data-v="orders" aria-pressed="true">Work orders</button>
+    <button type="button" data-v="pm" aria-pressed="false">Maintenance <span class="tab-badge" id="pmBadge" hidden></span></button>
     <button type="button" data-v="users" aria-pressed="false">Users</button>
   </nav>
 
   <section id="usersView" class="users" hidden></section>
+  <section id="pmView" class="users" hidden></section>
 
   <div id="ordersView" class="orders-view">
   <section class="counts" aria-label="Summary">
-    <div class="count"><span class="label">Open</span><b id="cOpen">–</b></div>
-    <div class="count hot"><span class="label">Emergency</span><b id="cEmerg">–</b></div>
-    <div class="count"><span class="label">In progress</span><b id="cProg">–</b></div>
-    <div class="count"><span class="label">Fixed, last 30 days</span><b id="cDone">–</b></div>
+    <div class="count"><span class="label">Open</span><b id="cOpen">–</b><small id="cOpenSub"></small></div>
+    <div class="count hot"><span class="label">Overdue</span><b id="cOver">–</b><small>Past their fix-by target</small></div>
+    <div class="count hot"><span class="label">Emergency</span><b id="cEmerg">–</b><small>Open right now</small></div>
+    <div class="count"><span class="label">Fixed, last 30 days</span><b id="cDone">–</b><small id="cDoneSub"></small></div>
   </section>
 
   <div class="toolbar">
@@ -236,6 +265,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       <button type="button" data-f="done" aria-pressed="false">Done</button>
       <button type="button" data-f="all" aria-pressed="false">All</button>
     </div>
+    <input type="search" id="q" class="search" placeholder="Search orders, people, rooms…" aria-label="Search work orders">
     <label class="scope">
       <span class="label">Show</span>
       <select id="scopeSel" aria-label="Show which work orders">
@@ -268,10 +298,12 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     new: "Submitted", ack: "Acknowledged", progress: "In progress", hold: "Waiting on parts", done: "Fixed"
   };
   const URGENCY = {
-    emergency: { label: "Emergency", hint: "Active leak, no heat or water, gas smell, sparking" },
-    urgent:    { label: "Urgent",    hint: "Needs a look within a day or two" },
-    routine:   { label: "Routine",   hint: "Whenever there's time" }
+    emergency: { label: "Emergency", hint: "Active leak, no heat or water, gas smell, sparking. Fix-by target: 4 hours." },
+    urgent:    { label: "Urgent",    hint: "Needs a look soon. Fix-by target: 2 days." },
+    routine:   { label: "Routine",   hint: "Whenever there's time. Fix-by target: 7 days." }
   };
+  // Fix-by targets (service levels), in hours, by urgency.
+  const SLA_H = { emergency: 4, urgent: 48, routine: 168 };
   const URANK = { emergency: 0, urgent: 1, routine: 2 };
   const ROOMS = ["Kitchen", "Living room", "Bedroom 1", "Bedroom 2", "Bedroom 3", "Loft", "Full bath 1", "Full bath 2", "Half bath", "Laundry", "Garage", "Yard / outside", "Whole house", "Other"];
   const KINDS = {
@@ -330,6 +362,24 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     const s = S.status.get(id);
     return s && STATUS[s.status] ? s.status : "new";
   };
+  const urgOf = (t) => (URGENCY[t.urgency] ? t.urgency : "routine");
+  const dueAt = (t) => (t.createdAt || 0) + SLA_H[urgOf(t)] * 3600000;
+  function dur(ms) {
+    const m = Math.round(ms / 60000);
+    if (m < 60) return Math.max(1, m) + "m";
+    const hr = Math.round(m / 60);
+    return hr < 48 ? hr + "h" : Math.round(hr / 24) + "d";
+  }
+  function dueInfo(t) {
+    if (statusOf(t.id) === "done") return null;
+    const left = dueAt(t) - Date.now(), win = SLA_H[urgOf(t)] * 3600000;
+    if (left < 0) return { cls: "over", text: "Overdue " + dur(-left) };
+    return { cls: left < win * 0.25 ? "soon" : "", text: "Due in " + dur(left) };
+  }
+  const isOverdue = (t) => statusOf(t.id) !== "done" && dueAt(t) < Date.now();
+  const doneAt = (t) => { const s = S.status.get(t.id); return (s && s.resolution && s.resolution.at) || (s && s.updatedAt) || 0; };
+  const starText = (n) => "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n);
+  const reopenPending = (t) => !!t.reopenRequestedAt && t.reopenRequestedAt > ((S.status.get(t.id) || {}).updatedAt || 0);
   const nameOf = (id) => (id && S.names[id]) || (id && id === S.me ? "You" : "Someone");
   const reporterOf = (t) => (t.reporterId && personName(t.reporterId)) || str(t.reporterName, 60) || nameOf(t.createdBy);
   function savedPerson() { try { return localStorage.getItem("hwo_person") || ""; } catch (e) { return ""; } }
@@ -394,11 +444,15 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     else if (sc === "mine") list = list.filter(t => (t.createdBy && t.createdBy === S.me) || (me && me !== "other" && t.reporterId === me));
     else if (sc === "unassigned") list = list.filter(t => !assigneeOf(t));
     else if (sc.startsWith("a:")) list = list.filter(t => assigneeOf(t) === sc.slice(2));
+    const q = (S.q || "").trim().toLowerCase();
+    if (q) list = list.filter(t => [woNumber(t), t.title, reporterOf(t), assigneeOf(t) ? personName(assigneeOf(t)) : "", t.description, t.device, t.room, t.category, STATUS[statusOf(t.id)]]
+      .some(v => typeof v === "string" && v.toLowerCase().includes(q)));
+    // Open orders: reopen requests first, then soonest fix-by target. Done orders: most recently fixed first.
     list.sort((a, b) => {
       const da = statusOf(a.id) === "done", dbb = statusOf(b.id) === "done";
       if (da !== dbb) return da ? 1 : -1;
-      if (!da) { const u = (URANK[a.urgency] ?? 2) - (URANK[b.urgency] ?? 2); if (u) return u; }
-      return (b.createdAt || 0) - (a.createdAt || 0);
+      if (!da) return (reopenPending(b) - reopenPending(a)) || (dueAt(a) - dueAt(b));
+      return (reopenPending(b) - reopenPending(a)) || (doneAt(b) - doneAt(a));
     });
     return list;
   }
@@ -408,10 +462,17 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     const all = [...S.tickets.values()];
     const open = all.filter(t => statusOf(t.id) !== "done");
     $("cOpen").textContent = open.length;
+    const prog = open.filter(t => statusOf(t.id) === "progress").length, unas = open.filter(t => !assigneeOf(t)).length;
+    $("cOpenSub").textContent = [prog ? prog + " in progress" : "", unas ? unas + " not assigned" : ""].filter(Boolean).join(" · ") || "All assigned";
+    $("cOver").textContent = open.filter(isOverdue).length;
     $("cEmerg").textContent = open.filter(t => t.urgency === "emergency").length;
-    $("cProg").textContent = open.filter(t => statusOf(t.id) === "progress").length;
     const cutoff = Date.now() - 30 * DAY;
-    $("cDone").textContent = all.filter(t => statusOf(t.id) === "done" && (S.status.get(t.id)?.updatedAt || 0) >= cutoff).length;
+    const fixed = all.filter(t => statusOf(t.id) === "done" && doneAt(t) >= cutoff);
+    $("cDone").textContent = fixed.length;
+    const avgMs = fixed.length ? fixed.reduce((s, t) => s + Math.max(0, doneAt(t) - (t.createdAt || 0)), 0) / fixed.length : 0;
+    const rated = fixed.filter(t => t.rating && t.rating.stars);
+    const avgStars = rated.length ? rated.reduce((s, t) => s + t.rating.stars, 0) / rated.length : 0;
+    $("cDoneSub").textContent = fixed.length ? ["Avg " + dur(avgMs) + " to fix", rated.length ? "★ " + avgStars.toFixed(1) + " rating" : ""].filter(Boolean).join(" · ") : "Nothing fixed yet";
   }
 
   function render() {
@@ -444,7 +505,13 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     }
     led.replaceChildren(...list.map(t => {
       const st = statusOf(t.id);
-      const u = URGENCY[t.urgency] ? t.urgency : "routine";
+      const u = urgOf(t);
+      const di = dueInfo(t);
+      const badges = h("span", { class: "badges" },
+        reopenPending(t) ? h("span", { class: "flag", text: "↺ Reopen requested" }) : null,
+        h("span", { class: "pill s-" + st, text: STATUS[st] }),
+        di ? h("span", { class: "due " + di.cls, text: di.text }) : null,
+        st === "done" && t.rating && t.rating.stars ? h("span", { class: "stars", "aria-label": t.rating.stars + " out of 5 stars", text: starText(t.rating.stars) }) : null);
       return h("button", { type: "button", class: "row u-" + u + (st === "done" ? " is-done" : ""), onclick: () => openDetail(t.id), "aria-label": "Open " + woNumber(t) },
         h("span", { class: "stripe", "aria-hidden": "true" }),
         h("span", { class: "num mono", text: woNumber(t) }),
@@ -452,7 +519,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
           h("span", { class: "t", text: str(t.title, 120) || "Untitled" }),
           h("span", { class: "meta" }, kindOf(t) === "tech" ? h("span", { class: "kind-tag", text: "Tech" }) : null,
             [str(t.category, 40), str(t.device, 60) || str(t.room, 40), reporterOf(t), assigneeOf(t) ? "→ " + personName(assigneeOf(t)) : null].filter(Boolean).join(" · "))),
-        h("span", { class: "pill s-" + st, text: STATUS[st] }),
+        badges,
         h("span", { class: "age", text: ago(t.createdAt) }));
     }));
   }
@@ -462,7 +529,8 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     document.querySelectorAll("#statusTabs button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
     render();
   }));
-  S.scope = "any";
+  S.scope = "any"; S.q = "";
+  $("q").addEventListener("input", () => { S.q = $("q").value; render(); });
   $("scopeSel").addEventListener("change", () => {
     S.scope = $("scopeSel").value;
     $("scopeSel").closest(".scope").classList.toggle("active", S.scope !== "any");
@@ -636,19 +704,21 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     return [...map.values()];
   }
   function setView(v) {
-    S.view = S.canEdit && v === "users" ? "users" : "orders";
+    S.view = S.canEdit && (v === "users" || v === "pm") ? v : "orders";
     document.querySelectorAll("#viewTabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === S.view)));
     $("ordersView").hidden = S.view !== "orders";
     $("usersView").hidden = S.view !== "users";
+    $("pmView").hidden = S.view !== "pm";
     if (S.view === "users") { if (!S.dirty) S.draft = draftFromStore(); renderUsers(); }
-    const want = S.view === "users" ? "#users" : "";
+    if (S.view === "pm") { if (!S.pmDirty) S.pmDraft = pmDraftFromStore(); renderPm(); }
+    const want = S.view === "users" ? "#users" : S.view === "pm" ? "#maintenance" : "";
     if (location.hash !== want) { try { history.replaceState(null, "", want || location.pathname + location.search); } catch (e) {} }
   }
   document.querySelectorAll("#viewTabs button").forEach(b => b.addEventListener("click", () => setView(b.dataset.v)));
   window.addEventListener("hashchange", () => {
     const m = /^#order-([A-Za-z0-9_-]+)$/.exec(location.hash);
     if (m) { if (S.tickets.has(m[1])) openDetail(m[1]); return; }
-    setView(location.hash === "#users" ? "users" : "orders");
+    setView(location.hash === "#users" ? "users" : location.hash === "#maintenance" ? "pm" : "orders");
   });
 
   function userStats(id) {
@@ -779,6 +849,129 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
   }
 
 
+  // ---------- Preventive maintenance (owner) ----------
+  // Recurring jobs (filters, detector tests…). Each has an interval; when it comes due, the desk
+  // creates a work order with one click. Marking that order Fixed records the job as done.
+  S.pm = { items: [] }; S.pmDraft = null; S.pmDirty = false;
+  const PM_STARTERS = [
+    { title: "Replace HVAC air filter", kind: "repair", category: "Heating / cooling", room: "Whole house", everyDays: 90 },
+    { title: "Test smoke and CO detectors", kind: "repair", category: "Electrical", room: "Whole house", everyDays: 180 },
+    { title: "Clean dryer vent", kind: "repair", category: "Appliance", room: "Laundry", everyDays: 365 },
+    { title: "Flush water heater", kind: "repair", category: "Plumbing", room: "Garage", everyDays: 365 },
+    { title: "Clean fridge coils", kind: "repair", category: "Appliance", room: "Kitchen", everyDays: 365 },
+    { title: "Restart router and check for updates", kind: "tech", category: "Wi-Fi / internet", room: "Whole house", everyDays: 90 }
+  ];
+  const pmItems = () => (Array.isArray(S.pm.items) ? S.pm.items : []).filter(x => x && typeof x.id === "string");
+  const pmOpenOrder = (id) => [...S.tickets.values()].find(t => t.pmId === id && statusOf(t.id) !== "done");
+  function pmDue(x) {
+    const every = Math.max(1, Number(x.everyDays) || 30) * DAY;
+    if (!x.lastDone) return { at: Date.now(), cls: "over", text: "Never done: due now" };
+    const at = x.lastDone + every, left = at - Date.now();
+    if (left < 0) return { at, cls: "over", text: "Overdue by " + dur(-left) };
+    return { at, cls: left < Math.min(every * 0.15, 14 * DAY) ? "soon" : "", text: "Due in " + dur(left) };
+  }
+  function pmBadge() {
+    const n = pmItems().filter(x => pmDue(x).cls === "over" && !pmOpenOrder(x.id)).length;
+    const b = $("pmBadge"); if (!b) return;
+    b.hidden = !n; b.textContent = n;
+  }
+  const pmDraftFromStore = () => ({ rows: pmItems().map(x => ({ ...x })) });
+  async function markPmDone(pmId, at) {
+    const items = pmItems().map(x => x.id === pmId ? { ...x, lastDone: at } : x);
+    try { await S.db.doc("office/pm").set({ items, updatedAt: Date.now() }); } catch (e) {}
+  }
+  async function createPmOrder(x) {
+    const now = Date.now();
+    const ref = S.db.collection("tickets").doc();
+    await ref.set({
+      kind: x.kind === "tech" ? "tech" : "repair", pmId: x.id, reporterId: null, reporterName: "Preventive maintenance", reporterEmail: "",
+      title: x.title, room: x.room || "Whole house", category: x.category || "Other", device: "", urgency: "routine",
+      description: (x.notes ? x.notes + "\n\n" : "") + "Recurring job, every " + x.everyDays + " days." + (x.lastDone ? " Last done " + new Date(x.lastDone).toLocaleDateString() + "." : ""),
+      availability: "", okToEnter: true, photoId: null, createdBy: S.me || null, createdAt: now
+    });
+    toast("Work order created for “" + x.title + "”");
+  }
+
+  function renderPm() {
+    if (S.view !== "pm") return;
+    const d = S.pmDraft || (S.pmDraft = pmDraftFromStore());
+    const markDirty = () => { if (!S.pmDirty) { S.pmDirty = true; drawBar(); } };
+    const err = h("p", { class: "err", role: "alert", hidden: true });
+    const list = h("div", { class: "people" });
+    function drawRows() {
+      if (!d.rows.length) {
+        list.replaceChildren(h("div", { class: "panel empty" }, h("h3", { text: "No recurring jobs yet" }),
+          h("p", { text: "Add jobs that need doing on a schedule, like changing the HVAC filter or testing smoke detectors. When one comes due, create its work order with one click." })));
+        return;
+      }
+      const rows = [...d.rows].sort((a, b) => pmDue(a).at - pmDue(b).at);
+      list.replaceChildren(...rows.map(r => {
+        const ti = h("input", { type: "text", id: "pm-title-" + r.id, maxlength: "100", placeholder: "Job", "aria-label": "Job" });
+        ti.value = r.title || ""; ti.addEventListener("input", () => { r.title = ti.value; markDirty(); });
+        const room = h("select", { id: "pm-room-" + r.id, "aria-label": "Where" }, ROOMS.map(x => h("option", { value: x, text: x, selected: x === r.room })));
+        room.addEventListener("change", () => { r.room = room.value; markDirty(); });
+        const cat = h("select", { id: "pm-cat-" + r.id, "aria-label": "Type" },
+          Object.entries(KINDS).map(([k, v]) => h("optgroup", { label: v.label }, v.cats.map(c => h("option", { value: k + "|" + c, text: c, selected: r.kind === k && r.category === c })))));
+        cat.addEventListener("change", () => { const [k, c] = cat.value.split("|"); r.kind = k; r.category = c; markDirty(); });
+        const every = h("input", { type: "number", id: "pm-every-" + r.id, min: "1", max: "3650", step: "1", "aria-label": "Every how many days" });
+        every.value = r.everyDays || 90; every.addEventListener("input", () => { r.everyDays = Math.max(1, parseInt(every.value, 10) || 1); markDirty(); });
+        const del = h("button", { class: "x", type: "button", "aria-label": "Remove " + (r.title || "job"), text: "×" });
+        del.addEventListener("click", () => {
+          if (del.dataset.armed) { d.rows = d.rows.filter(x => x !== r); markDirty(); drawRows(); return; }
+          del.dataset.armed = "1"; del.textContent = "?"; del.title = "Click again to remove";
+          setTimeout(() => { if (del.isConnected) { delete del.dataset.armed; del.textContent = "×"; } }, 3000);
+        });
+        const saved = pmItems().some(x => x.id === r.id);
+        const due = pmDue(r), open = pmOpenOrder(r.id);
+        const foot = h("div", { class: "pm-foot" },
+          h("span", { class: "due-chip " + due.cls, text: due.text }),
+          h("span", { text: r.lastDone ? "Last done " + new Date(r.lastDone).toLocaleDateString() : "Not done yet" }),
+          open ? h("button", { class: "btn", type: "button", style: "margin-left:auto", text: "Open " + woNumber(open), onclick: () => { setView("orders"); openDetail(open.id); } })
+            : h("button", { class: "btn primary", type: "button", style: "margin-left:auto", text: "Create work order", disabled: !saved || S.pmDirty,
+              title: !saved || S.pmDirty ? "Save changes first" : "",
+              onclick: async (e) => { e.currentTarget.disabled = true; try { await createPmOrder(r); } catch (ex) { toast("Couldn't create it. Try again."); } } }),
+          h("button", { class: "btn", type: "button", text: "Mark done today", disabled: !saved || S.pmDirty,
+            onclick: async () => { await markPmDone(r.id, Date.now()); toast("Recorded as done today"); } }));
+        return h("div", { class: "pm-row" }, ti, room, cat,
+          h("label", { class: "field", style: "gap:2px" }, h("small", { class: "hint", text: "Every (days)" }), every), del, foot);
+      }));
+    }
+    drawRows();
+
+    const add = h("button", { class: "btn", type: "button", text: "+ Add job", onclick: () => {
+      d.rows.push({ id: "m" + Math.random().toString(36).slice(2, 10), title: "", kind: "repair", category: "Other", room: "Whole house", everyDays: 90, lastDone: null });
+      markDirty(); drawRows();
+    } });
+    const missing = PM_STARTERS.filter(s => !d.rows.some(r => (r.title || "").toLowerCase() === s.title.toLowerCase()));
+    const starters = missing.length ? h("div", { class: "panel" }, h("span", { class: "label", text: "Common household jobs" }),
+      h("p", { class: "hint", text: "Suggestions to get started. Add the ones that apply to this house, then adjust how often." }),
+      h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, missing.map(s => h("button", { class: "btn", type: "button", text: "+ " + s.title + " (every " + s.everyDays + " days)",
+        onclick: () => { d.rows.push({ id: "m" + Math.random().toString(36).slice(2, 10), ...s, lastDone: null }); markDirty(); renderPm(); } })))) : null;
+
+    const bar = h("div", { class: "savebar" });
+    function drawBar() {
+      const save = h("button", { class: "btn primary", type: "button", text: "Save changes", disabled: !S.pmDirty });
+      const discard = h("button", { class: "btn", type: "button", text: "Discard", disabled: !S.pmDirty, onclick: () => { S.pmDirty = false; S.pmDraft = pmDraftFromStore(); renderPm(); } });
+      save.addEventListener("click", async () => {
+        for (const r of d.rows) { r.title = (r.title || "").trim(); if (!r.title) { err.textContent = "Every job needs a name."; err.hidden = false; return; } }
+        err.hidden = true; save.disabled = true;
+        try {
+          await S.db.doc("office/pm").set({ items: d.rows.map(r => ({ id: r.id, title: r.title, kind: r.kind === "tech" ? "tech" : "repair", category: r.category || "Other", room: r.room || "Whole house", everyDays: Math.max(1, Number(r.everyDays) || 90), lastDone: r.lastDone || null, notes: str(r.notes, 500) })), updatedAt: Date.now() });
+          S.pmDirty = false; toast("Maintenance plan saved"); renderPm();
+        } catch (e) { save.disabled = false; err.textContent = "The plan didn't save. Try again."; err.hidden = false; }
+      });
+      bar.replaceChildren(h("span", { class: "hint", text: S.pmDirty ? "You have unsaved changes" : "All changes saved" }), discard, save);
+    }
+    drawBar();
+
+    $("pmView").replaceChildren(
+      h("div", { class: "users-head" },
+        h("div", null, h("h2", { text: "Preventive maintenance" }),
+          h("p", { text: "Recurring jobs that keep the house running. The tab shows a red count when a job is overdue. Create its work order with one click, and marking that order Fixed records the job as done." })),
+        add),
+      starters, list, err, bar);
+  }
+
   // ---------- Detail ----------
   function openDetail(id) {
     if (S.notesUnsub) { S.notesUnsub(); S.notesUnsub = null; }
@@ -798,6 +991,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     if (!t) { if (S.openId) closeOverlay(); return; }
     const draft = $("d-note")?.value || "";
     const statusDraft = $("d-statusnote")?.value || "";
+    const resDraft = { r: $("d-resolution")?.value || "", c: $("d-cost")?.value || "", hrs: $("d-hours")?.value || "" };
     const st = statusOf(t.id);
     const sdoc = S.status.get(t.id) || {};
     const u = URGENCY[t.urgency] ? t.urgency : "routine";
@@ -810,13 +1004,22 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       if (!parts.length) parts.push("Commented");
       items.push({ at: l.at, by: l.by, kind: "status", text: parts.join(" · ") + (l.text ? "\n" + str(l.text, 2000) : "") });
     }
-    for (const n of S.notes) items.push({ at: n.at, by: n.by, name: str(n.name, 60), kind: "note", text: str(n.text, 2000) });
+    for (const n of S.notes) items.push({ at: n.at, by: n.by, name: str(n.name, 60), kind: n.kind === "reopen" || n.kind === "rating" ? "status" : "note", text: str(n.text, 2000) });
+    const auto = S.notify && S.notify.autoReplied && S.notify.autoReplied[t.id];
+    if (typeof auto === "number") items.push({ at: auto, name: "HomeSOS", kind: "status", text: "Sent an automatic reply: nobody had responded within an hour" });
     items.sort((a, b) => (a.at || 0) - (b.at || 0));
+    const di = dueInfo(t);
+    const watchers = Array.isArray(t.watchers) ? t.watchers.filter(id => typeof id === "string") : [];
+    const myPid = (() => { const sp = savedPerson(); return sp && sp !== "other" && people().some(p => p.id === sp) ? sp : null; })();
+    const following = !!myPid && watchers.includes(myPid);
+    const isReporter = (t.createdBy && t.createdBy === S.me) || (!!myPid && t.reporterId === myPid);
 
     const facts = h("dl", { class: "facts" },
       fact("Request", KINDS[kindOf(t)].label), fact("Type", str(t.category, 40)),
       fact("Where", str(t.room, 40)), kindOf(t) === "tech" ? fact("Device", str(t.device, 60)) : null,
       fact("Reported by", reporterOf(t)), fact("Assigned to", assigneeOf(t) ? personName(assigneeOf(t)) : "Not assigned"), fact("Reported", when(t.createdAt)),
+      fact("Fix by", when(dueAt(t)) + (di ? " (" + di.text.toLowerCase() + ")" : "")),
+      t.pmId ? fact("Source", "Preventive maintenance plan") : null,
       fact("Best time", str(t.availability, 120) || "Any time"),
       fact("Okay to enter", t.okToEnter ? "Yes, even when they're out" : "Only when they're home"));
 
@@ -832,25 +1035,44 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
         people().map(p => h("option", { value: p.id, text: personName(p.id), selected: curAssign === p.id })),
         h("option", { value: "none", text: "Unassigned", selected: curAssign === "none" }));
       if (curAssign !== "auto" && curAssign !== "none" && !people().some(p => p.id === curAssign)) asel.value = "auto";
+      // Closing an order asks for a resolution (what was done), with optional cost and time.
+      const resText = h("textarea", { id: "d-resolution", maxlength: "1000", placeholder: "What was done to fix it? (required to mark Fixed, emailed to the resident)" });
+      resText.value = resDraft.r;
+      const cost = h("input", { type: "number", id: "d-cost", min: "0", step: "0.01", placeholder: "Parts / cost ($)", "aria-label": "Cost in dollars" });
+      cost.value = resDraft.c;
+      const hrs = h("input", { type: "number", id: "d-hours", min: "0", step: "0.25", placeholder: "Time spent (hours)", "aria-label": "Time spent in hours" });
+      hrs.value = resDraft.hrs;
+      const resBox = h("div", { class: "field" }, h("span", { text: "Resolution" }), resText, h("div", { class: "two" }, cost, hrs));
+      const syncRes = () => { resBox.hidden = !(sel.value === "done" && st !== "done"); };
+      sel.addEventListener("change", syncRes);
       const save = h("button", { class: "btn primary", type: "button", text: "Save" });
       save.addEventListener("click", async () => {
         const next = sel.value, nextAssign = asel.value, text = note.value.trim();
         const statusChanged = next !== st, assignChanged = nextAssign !== curAssign;
+        const closing = statusChanged && next === "done";
+        const resolution = closing ? resText.value.trim() : "";
+        if (closing && !resolution) { toast("Add what was done before marking it Fixed."); resText.focus(); return; }
         if (!statusChanged && !assignChanged && !text) return;
         save.disabled = true;
         try {
           const now = Date.now();
           const log = (Array.isArray(sdoc.log) ? sdoc.log : []).slice(-60);
           const sp = savedPerson();
-          const entry = { at: now, by: S.me || null, status: next, statusChanged, text, personId: sp && sp !== "other" ? sp : null, mentions: mentionsIn(text) };
+          const fullText = [text, resolution ? "Resolution: " + resolution : ""].filter(Boolean).join("\n");
+          const entry = { at: now, by: S.me || null, status: next, statusChanged, text: fullText, personId: sp && sp !== "other" ? sp : null, mentions: mentionsIn(fullText) };
           if (assignChanged) entry.assigneeId = nextAssign === "auto" ? (def || "none") : nextAssign;
           log.push(entry);
           const doc = { status: next, updatedAt: now, log };
           if (nextAssign !== "auto") doc.assigneeId = nextAssign;
-          note.value = "";
+          if (closing) {
+            const c = parseFloat(cost.value), hr = parseFloat(hrs.value);
+            doc.resolution = { text: resolution, at: now, cost: isFinite(c) && c >= 0 ? Math.round(c * 100) / 100 : null, hours: isFinite(hr) && hr >= 0 ? hr : null };
+          } else if (next === "done" && sdoc.resolution) doc.resolution = sdoc.resolution;
+          note.value = ""; resText.value = ""; cost.value = ""; hrs.value = "";
           await S.db.doc("office/status/t/" + t.id).set(doc);
-          const liveNote = $("d-statusnote"); if (liveNote && liveNote.value.trim() === text) liveNote.value = "";
-          toast(statusChanged ? "Status set to " + STATUS[next] : assignChanged ? "Assignment saved" : "Note saved");
+          ["d-statusnote", "d-resolution", "d-cost", "d-hours"].forEach(id => { const el = $(id); if (el) el.value = ""; });
+          if (closing && t.pmId) await markPmDone(t.pmId, now);
+          toast(closing ? "Marked Fixed. The resident will be asked to rate the fix." : statusChanged ? "Status set to " + STATUS[next] : assignChanged ? "Assignment saved" : "Note saved");
         } catch (e) { toast("That didn't save. Try again."); save.disabled = false; }
       });
       const del = h("button", { class: "btn danger", type: "button", text: "Delete order" });
@@ -864,12 +1086,81 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
           closeOverlay(); toast("Work order deleted");
         } catch (e) { toast("Couldn't delete it. Try again."); del.disabled = false; }
       });
-      desk = h("div", { class: "desk" }, h("span", { class: "label", text: "Maintenance desk" }),
+      desk = h("div", { class: "desk" }, h("span", { class: "label", text: "Service desk" }),
         h("div", { class: "two" },
           h("label", { class: "field" }, h("span", { text: "Status" }), sel),
           h("label", { class: "field" }, h("span", { text: "Assigned to" }), asel)),
-        note, h("div", { class: "line", style: "justify-content:space-between" }, del, save));
+        resBox, note, h("div", { class: "line", style: "justify-content:space-between" }, del, save));
+      syncRes();
     }
+
+    // Resolution summary, rating and reopen for fixed orders.
+    let closeout = null;
+    if (st === "done") {
+      const r = sdoc.resolution;
+      const parts = [];
+      if (r) {
+        const extra = [r.at ? "Fixed " + when(r.at) + " · " + dur(Math.max(0, r.at - (t.createdAt || 0))) + " after it was reported" : "",
+          typeof r.cost === "number" ? "Cost $" + r.cost.toFixed(2) : "", typeof r.hours === "number" ? r.hours + " h spent" : ""].filter(Boolean).join(" · ");
+        parts.push(h("div", { class: "callout good" }, h("span", { class: "label", text: "Resolution" }), h("p", { text: str(r.text, 1000) }), extra ? h("small", { class: "hint", text: extra }) : null));
+      }
+      if (t.rating && t.rating.stars) {
+        parts.push(h("div", { class: "callout", style: "background:var(--amber-soft)" }, h("span", { class: "label", text: "Resident rating" }),
+          h("p", null, h("span", { class: "stars", text: starText(t.rating.stars) }), t.rating.text ? "  " + str(t.rating.text, 500) : "")));
+      }
+      if (S.canWrite && (isReporter || S.canEdit)) {
+        const actorName = () => (myPid ? personName(myPid) : savedName()) || reporterOf(t);
+        const writeEvent = async (kind, text, patch) => {
+          const at = Date.now();
+          await S.db.collection("tickets/" + t.id + "/notes").doc().set({ kind, text, by: S.me || null, name: actorName(), personId: myPid, mentions: [], at });
+          await S.db.doc("tickets/" + t.id).update({ ...patch, lastNoteAt: at });
+        };
+        if (!t.rating || !t.rating.stars) {
+          let stars = 0;
+          const pick = h("div", { class: "star-pick", role: "radiogroup", "aria-label": "Rating" });
+          const drawStars = () => pick.replaceChildren(...[1, 2, 3, 4, 5].map(n => h("button", { type: "button", class: n <= stars ? "on" : "", role: "radio", "aria-checked": String(n === stars), "aria-label": n + " star" + (n > 1 ? "s" : ""), text: "★", onclick: () => { stars = n; drawStars(); } })));
+          drawStars();
+          const rtext = h("input", { type: "text", id: "d-ratetext", maxlength: "300", placeholder: "Anything to add? (optional)" });
+          const send = h("button", { class: "btn primary", type: "button", text: "Send rating" });
+          send.addEventListener("click", async () => {
+            if (!stars) { toast("Pick 1 to 5 stars."); return; }
+            send.disabled = true;
+            try {
+              const txt = rtext.value.trim();
+              await writeEvent("rating", "Rated the fix " + starText(stars) + (txt ? "\n" + txt : ""), { rating: { stars, text: txt, at: Date.now(), personId: myPid } });
+              toast("Thanks for the rating");
+            } catch (e) { send.disabled = false; toast("The rating didn't save. Try again."); }
+          });
+          parts.push(h("div", { class: "desk" }, h("span", { class: "label", text: "How did we do?" }), pick, rtext, h("div", { class: "form-actions" }, send)));
+        }
+        if (!reopenPending(t)) {
+          const why = h("textarea", { id: "d-reopen", maxlength: "500", placeholder: "What's still wrong?" });
+          const box = h("div", { class: "field", hidden: true }, why);
+          const go = h("button", { class: "btn", type: "button", text: "Still not fixed? Ask to reopen" });
+          go.addEventListener("click", async () => {
+            if (box.hidden) { box.hidden = false; go.textContent = "Send reopen request"; why.focus(); return; }
+            const reason = why.value.trim();
+            if (!reason) { toast("Say what's still wrong so the desk knows what to look at."); why.focus(); return; }
+            go.disabled = true;
+            try { await writeEvent("reopen", "Asked to reopen: " + reason, { reopenRequestedAt: Date.now() }); toast("Reopen request sent to the service desk"); }
+            catch (e) { go.disabled = false; toast("The request didn't send. Try again."); }
+          });
+          parts.push(h("div", { class: "line", style: "display:flex;flex-direction:column;gap:8px;align-items:flex-start" }, box, go));
+        }
+      }
+      closeout = parts.length ? h("div", { style: "display:flex;flex-direction:column;gap:12px" }, parts) : null;
+    }
+    const reopenBanner = reopenPending(t) ? h("div", { class: "callout warn" }, h("span", { class: "label", text: "Reopen requested" }),
+      h("p", { text: (S.canEdit ? "The resident says this isn't fixed. Set the status back to In progress (or another open status) to reopen it." : "Your reopen request is with the service desk.") })) : null;
+
+    const followBtn = S.canWrite ? h("button", { class: "follow" + (following ? " on" : ""), type: "button", "aria-pressed": String(following),
+      text: following ? "✓ Following" : "Follow", title: "Get emails about this order",
+      onclick: async () => {
+        if (!myPid) { toast("Choose your name under “Commenting as” first, then follow."); $("d-as")?.focus(); return; }
+        const next = following ? watchers.filter(id => id !== myPid) : [...new Set([...watchers, myPid])];
+        try { await S.db.doc("tickets/" + t.id).update({ watchers: next }); toast(following ? "Unfollowed" : "Following: you'll get emails about this order"); }
+        catch (e) { toast("That didn't save. Try again."); }
+      } }) : null;
 
     let addNote = null;
     if (S.canWrite) {
@@ -951,9 +1242,14 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       h("div", { class: "sheet-head" },
         h("div", { style: "display:flex;flex-direction:column;gap:8px;min-width:0" },
           h("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" },
-            h("span", { class: "mono label", text: woNumber(t) }), h("span", { class: "chip u-" + u, text: URGENCY[u].label }), h("span", { class: "pill s-" + st, text: STATUS[st] })),
-          h("h2", { id: "dTitle", text: str(t.title, 120) || "Untitled" })),
+            h("span", { class: "mono label", text: woNumber(t) }), h("span", { class: "chip u-" + u, text: URGENCY[u].label }), h("span", { class: "pill s-" + st, text: STATUS[st] }),
+            di ? h("span", { class: "due-chip " + di.cls, text: di.text }) : null),
+          h("h2", { id: "dTitle", text: str(t.title, 120) || "Untitled" }),
+          h("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" }, followBtn,
+            watchers.length ? h("span", { class: "hint", text: watchers.length + " following: " + watchers.map(personName).filter(Boolean).join(", ") }) : null)),
         h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeOverlay, text: "×" })),
+      reopenBanner,
+      closeout,
       facts,
       t.description ? h("p", { class: "desc", text: str(t.description, 4000) }) : null,
       typeof t.photoId === "string" && /^[0-9a-f]{32}$/.test(t.photoId) ? h("img", { class: "photo", src: "/_blob/" + t.photoId, alt: "Photo of the problem" }) : null,
@@ -1000,7 +1296,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       try { const w = await user.can("data.write"); S.canWrite = w !== false; } catch (e) {}
     }
     if (!S.canWrite) $("newBtn").hidden = true;
-    $("roleLine").textContent = S.canEdit ? "You're on the maintenance desk: open an order to update its status."
+    $("roleLine").textContent = S.canEdit ? "You're on the service desk: open an order to update its status, assign it or close it out."
       : S.canWrite ? "Your orders go straight to whoever handles repairs." : "You can see orders but not submit them. Ask the house owner for access.";
 
     $("viewTabs").hidden = !S.canEdit;
@@ -1016,7 +1312,17 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       S.emails = d && d.emails && typeof d.emails === "object" ? d.emails : {};
       refreshUsers();
     }, () => {});
-    if (S.canEdit && location.hash === "#users") setView("users");
+    db.doc("office/notify").onSnapshot(snap => {
+      S.notify = snap.exists ? snap.data() : {};
+      if (S.openId) renderDetail(true);
+    }, () => {});
+    if (S.canEdit) db.doc("office/pm").onSnapshot(snap => {
+      const d = snap.exists ? snap.data() : null;
+      S.pm = { items: d && Array.isArray(d.items) ? d.items : [] };
+      pmBadge();
+      if (S.view === "pm" && !S.pmDirty) { S.pmDraft = pmDraftFromStore(); renderPm(); }
+    }, () => {});
+    if (S.canEdit && (location.hash === "#users" || location.hash === "#maintenance")) setView(location.hash === "#users" ? "users" : "pm");
 
     let gotTickets = false;
     const timer = setTimeout(() => { if (!gotTickets) { S.stale = true; render(); } }, 10000);
@@ -1027,6 +1333,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       S.loaded = true; S.stale = false;
       if (firstLoad) { const m = /^#order-([A-Za-z0-9_-]+)$/.exec(location.hash); if (m && S.tickets.has(m[1])) setTimeout(() => openDetail(m[1]), 0); }
       resolveNames([...S.tickets.values()].map(t => t.createdBy));
+      if (S.canEdit) { pmBadge(); if (S.view === "pm" && !S.pmDirty) renderPm(); }
       render();
       if (S.openId) renderDetail(true);
     }, () => { clearTimeout(timer); S.failed = !S.loaded; render(); });
