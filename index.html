@@ -88,6 +88,11 @@ header.top p { margin: 4px 0 0; color: var(--muted); max-width: 52ch; }
   .count:nth-child(3) { border-left: 0; } .count:nth-child(n+3) { border-top: 1px solid var(--line); } }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.scope { display: flex; align-items: center; gap: 8px; }
+.scope select { width: auto; min-width: 190px; max-width: 100%; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 8px 10px; font-weight: 600; }
+.scope.active select { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+#roleLine { margin: -12px 0 0; }
+@media (max-width: 520px) { .scope { width: 100%; } .scope select { flex: 1; min-width: 0; } }
 .tabs { display: flex; gap: 4px; background: var(--slate-soft); padding: 4px; border-radius: 10px; flex-wrap: wrap; }
 .tabs button { border: 0; background: transparent; padding: 6px 12px; border-radius: 7px; font-weight: 600; color: var(--muted); }
 .tabs button[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
@@ -226,15 +231,27 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
   </section>
 
   <div class="toolbar">
-    <div class="tabs" role="group" aria-label="Filter">
+    <div class="tabs" id="statusTabs" role="group" aria-label="Status">
       <button type="button" data-f="open" aria-pressed="true">Open</button>
-      <button type="button" data-f="mine" aria-pressed="false">Mine</button>
-      <button type="button" data-f="tech" aria-pressed="false">Tech</button>
       <button type="button" data-f="done" aria-pressed="false">Done</button>
       <button type="button" data-f="all" aria-pressed="false">All</button>
     </div>
-    <span class="note-line" id="roleLine"></span>
+    <label class="scope">
+      <span class="label">Show</span>
+      <select id="scopeSel" aria-label="Show which work orders">
+        <optgroup label="Type">
+          <option value="any">All work orders</option>
+          <option value="repair">Home repair</option>
+          <option value="tech">Tech help</option>
+        </optgroup>
+        <optgroup label="People" id="scopePeople">
+          <option value="mine">Placed by me</option>
+          <option value="unassigned">Not assigned</option>
+        </optgroup>
+      </select>
+    </label>
   </div>
+  <p class="note-line" id="roleLine"></p>
 
   <section class="ledger" id="ledger" aria-live="polite">
     <div class="empty" id="loading"><h3>Loading work orders…</h3><p>Open orders will be listed here, emergencies first.</p></div>
@@ -370,10 +387,13 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     const all = [...S.tickets.values()];
     const now = Date.now();
     let list = all;
-    if (S.filter === "open") list = all.filter(t => statusOf(t.id) !== "done");
-    else if (S.filter === "done") list = all.filter(t => statusOf(t.id) === "done");
-    else if (S.filter === "mine") list = all.filter(t => t.createdBy && t.createdBy === S.me);
-    else if (S.filter === "tech") list = all.filter(t => kindOf(t) === "tech");
+    if (S.filter === "open") list = list.filter(t => statusOf(t.id) !== "done");
+    else if (S.filter === "done") list = list.filter(t => statusOf(t.id) === "done");
+    const sc = S.scope || "any", me = savedPerson();
+    if (sc === "repair" || sc === "tech") list = list.filter(t => kindOf(t) === sc);
+    else if (sc === "mine") list = list.filter(t => (t.createdBy && t.createdBy === S.me) || (me && me !== "other" && t.reporterId === me));
+    else if (sc === "unassigned") list = list.filter(t => !assigneeOf(t));
+    else if (sc.startsWith("a:")) list = list.filter(t => assigneeOf(t) === sc.slice(2));
     list.sort((a, b) => {
       const da = statusOf(a.id) === "done", dbb = statusOf(b.id) === "done";
       if (da !== dbb) return da ? 1 : -1;
@@ -409,13 +429,14 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     }
     const list = filtered();
     if (!list.length) {
-      const msgs = {
-        open: ["Nothing needs fixing", S.tickets.size ? "Every work order is closed out. Spot something new? Put in an order." : "No work orders yet. When something breaks, tap New work order and describe it: where it is, what's wrong, how urgent."],
-        mine: ["You haven't put in any orders", "Orders you submit show up here so you can follow their progress."],
-        done: ["No fixed orders yet", "Orders marked Fixed move here."],
-        tech: ["No tech requests yet", "Need a program installed, the Wi-Fi fixed or a printer set up? Put in a work order and choose Tech help."],
-        all: ["No work orders yet", "Tap New work order to report the first one."]
-      }[S.filter];
+      const sc = S.scope || "any";
+      const msgs = sc !== "any"
+        ? ["No matching work orders", "Nothing " + (S.filter === "open" ? "open " : S.filter === "done" ? "fixed " : "") + "matches “" + ($("scopeSel").selectedOptions[0]?.textContent || "this filter") + "”. Change the Show filter to see more."]
+        : {
+          open: ["Nothing needs fixing", S.tickets.size ? "Every work order is closed out. Spot something new? Put in an order." : "No work orders yet. When something breaks, tap New work order and describe it: where it is, what's wrong, how urgent."],
+          done: ["No fixed orders yet", "Orders marked Fixed move here."],
+          all: ["No work orders yet", "Tap New work order to report the first one."]
+        }[S.filter];
       const kids = [h("h3", { text: msgs[0] }), h("p", { text: msgs[1] })];
       if (S.filter !== "done" && S.canWrite) kids.push(h("button", { class: "btn primary", type: "button", onclick: openForm, text: "+ New work order" }));
       led.replaceChildren(h("div", { class: "empty" }, kids));
@@ -436,11 +457,25 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     }));
   }
 
-  document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("#statusTabs button").forEach(b => b.addEventListener("click", () => {
     S.filter = b.dataset.f;
-    document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    document.querySelectorAll("#statusTabs button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
     render();
   }));
+  S.scope = "any";
+  $("scopeSel").addEventListener("change", () => {
+    S.scope = $("scopeSel").value;
+    $("scopeSel").closest(".scope").classList.toggle("active", S.scope !== "any");
+    render();
+  });
+  // "Assigned to <person>" options follow the Users list.
+  function syncScopeOptions() {
+    const grp = $("scopePeople");
+    grp.querySelectorAll("option[data-person]").forEach(o => o.remove());
+    for (const p of people()) grp.append(h("option", { value: "a:" + p.id, "data-person": "1", text: "Assigned to " + personName(p.id) }));
+    if (![...$("scopeSel").options].some(o => o.value === S.scope)) { S.scope = "any"; $("scopeSel").value = "any"; $("scopeSel").closest(".scope").classList.remove("active"); }
+    else $("scopeSel").value = S.scope;
+  }
 
   // ---------- Overlays ----------
   function closeOverlay() {
@@ -973,7 +1008,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     db.doc("office/settings").onSnapshot(snap => {
       const d = snap.exists ? snap.data() : null;
       S.settings = d ? { enabled: d.enabled !== false, people: Array.isArray(d.people) ? d.people : [] } : { enabled: true, people: [] };
-      render(); refreshUsers();
+      syncScopeOptions(); render(); refreshUsers();
       if (S.openId) renderDetail(true);
     }, () => {});
     if (S.canEdit) db.doc("office/private").onSnapshot(snap => {
