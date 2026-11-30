@@ -3,7 +3,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>
-/* Layout: a service desk — header + counts strip, filter tabs, a ledger of work-order rows; a side sheet opens one order. */
+/* Layout: a Service Desk — header + counts strip, filter tabs, a ledger of work-order rows; a side sheet opens one order. */
 :root {
   --bg: #eef1f4;
   --paper: #ffffff;
@@ -1086,7 +1086,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
           closeOverlay(); toast("Work order deleted");
         } catch (e) { toast("Couldn't delete it. Try again."); del.disabled = false; }
       });
-      desk = h("div", { class: "desk" }, h("span", { class: "label", text: "Service desk" }),
+      desk = h("div", { class: "desk" }, h("span", { class: "label", text: "Service Desk" }),
         h("div", { class: "two" },
           h("label", { class: "field" }, h("span", { text: "Status" }), sel),
           h("label", { class: "field" }, h("span", { text: "Assigned to" }), asel)),
@@ -1142,7 +1142,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
             const reason = why.value.trim();
             if (!reason) { toast("Say what's still wrong so the desk knows what to look at."); why.focus(); return; }
             go.disabled = true;
-            try { await writeEvent("reopen", "Asked to reopen: " + reason, { reopenRequestedAt: Date.now() }); toast("Reopen request sent to the service desk"); }
+            try { await writeEvent("reopen", "Asked to reopen: " + reason, { reopenRequestedAt: Date.now() }); toast("Reopen request sent to the Service Desk"); }
             catch (e) { go.disabled = false; toast("The request didn't send. Try again."); }
           });
           parts.push(h("div", { class: "line", style: "display:flex;flex-direction:column;gap:8px;align-items:flex-start" }, box, go));
@@ -1151,7 +1151,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       closeout = parts.length ? h("div", { style: "display:flex;flex-direction:column;gap:12px" }, parts) : null;
     }
     const reopenBanner = reopenPending(t) ? h("div", { class: "callout warn" }, h("span", { class: "label", text: "Reopen requested" }),
-      h("p", { text: (S.canEdit ? "The resident says this isn't fixed. Set the status back to In progress (or another open status) to reopen it." : "Your reopen request is with the service desk.") })) : null;
+      h("p", { text: (S.canEdit ? "The resident says this isn't fixed. Set the status back to In progress (or another open status) to reopen it." : "Your reopen request is with the Service Desk.") })) : null;
 
     const followBtn = S.canWrite ? h("button", { class: "follow" + (following ? " on" : ""), type: "button", "aria-pressed": String(following),
       text: following ? "✓ Following" : "Follow", title: "Get emails about this order",
@@ -1296,7 +1296,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       try { const w = await user.can("data.write"); S.canWrite = w !== false; } catch (e) {}
     }
     if (!S.canWrite) $("newBtn").hidden = true;
-    $("roleLine").textContent = S.canEdit ? "You're on the service desk: open an order to update its status, assign it or close it out."
+    $("roleLine").textContent = S.canEdit ? "You're on the Service Desk: open an order to update its status, assign it or close it out."
       : S.canWrite ? "Your orders go straight to whoever handles repairs." : "You can see orders but not submit them. Ask the house owner for access.";
 
     $("viewTabs").hidden = !S.canEdit;
