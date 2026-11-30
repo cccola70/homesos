@@ -379,6 +379,29 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
   const isOverdue = (t) => statusOf(t.id) !== "done" && dueAt(t) < Date.now();
   const doneAt = (t) => { const s = S.status.get(t.id); return (s && s.resolution && s.resolution.at) || (s && s.updatedAt) || 0; };
   const starText = (n) => "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n);
+  // @mention follow-up: ticket.mentioned {userId: lastMentionedAt}, ticket.acks {userId: acknowledgedAt}.
+  // Commenting on the order counts as acknowledging. Unacknowledged mentions get reminder emails.
+  function mentionPatch(at, mentions, authorPid, extra) {
+    const patch = { ...extra };
+    const ms = (mentions || []).filter(id => id && id !== authorPid);
+    if (ms.length) patch.mentioned = Object.fromEntries(ms.map(id => [id, at]));
+    if (authorPid) patch.acks = { [authorPid]: at };
+    return patch;
+  }
+  function mentionPending(t, pid) {
+    if (!pid || statusOf(t.id) === "done") return 0;
+    let m = t.mentioned && typeof t.mentioned[pid] === "number" ? t.mentioned[pid] : 0;
+    let ack = t.acks && typeof t.acks[pid] === "number" ? t.acks[pid] : 0;
+    if (S.openId === t.id) {
+      const log = (S.status.get(t.id) || {}).log;
+      for (const e of [...S.notes, ...(Array.isArray(log) ? log : [])]) {
+        if (Array.isArray(e.mentions) && e.mentions.includes(pid) && e.personId !== pid && e.at > m) m = e.at;
+        if (e.personId === pid && e.at > ack) ack = e.at;
+      }
+    }
+    return m && m > ack ? m : 0;
+  }
+  const viewerPid = () => { const sp = savedPerson(); return sp && sp !== "other" && people().some(p => p.id === sp) ? sp : null; };
   const reopenPending = (t) => !!t.reopenRequestedAt && t.reopenRequestedAt > ((S.status.get(t.id) || {}).updatedAt || 0);
   const nameOf = (id) => (id && S.names[id]) || (id && id === S.me ? "You" : "Someone");
   const reporterOf = (t) => (t.reporterId && personName(t.reporterId)) || str(t.reporterName, 60) || nameOf(t.createdBy);
@@ -509,6 +532,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
       const di = dueInfo(t);
       const badges = h("span", { class: "badges" },
         reopenPending(t) ? h("span", { class: "flag", text: "↺ Reopen requested" }) : null,
+        mentionPending(t, viewerPid()) ? h("span", { class: "flag", style: "color:var(--accent)", text: "@ You: please respond" }) : null,
         h("span", { class: "pill s-" + st, text: STATUS[st] }),
         di ? h("span", { class: "due " + di.cls, text: di.text }) : null,
         st === "done" && t.rating && t.rating.stars ? h("span", { class: "stars", "aria-label": t.rating.stars + " out of 5 stars", text: starText(t.rating.stars) }) : null);
@@ -1007,6 +1031,17 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     for (const n of S.notes) items.push({ at: n.at, by: n.by, name: str(n.name, 60), kind: n.kind === "reopen" || n.kind === "rating" ? "status" : "note", text: str(n.text, 2000) });
     const auto = S.notify && S.notify.autoReplied && S.notify.autoReplied[t.id];
     if (typeof auto === "number") items.push({ at: auto, name: "HomeSOS", kind: "status", text: "Sent an automatic reply: nobody had responded within an hour" });
+    if (t.acks && typeof t.acks === "object") for (const [pid, at] of Object.entries(t.acks)) {
+      // Show explicit acknowledgements only (a comment already shows itself).
+      if (typeof at === "number" && !S.notes.some(n => n.personId === pid && n.at === at) && !((sdoc.log || []).some(e => e.personId === pid && e.at === at)))
+        items.push({ at, name: personName(pid) || "Someone", kind: "status", text: "Acknowledged the mention" });
+    }
+    const rem = S.notify && S.notify.mentionReminders;
+    if (rem && typeof rem === "object") for (const [key, v] of Object.entries(rem)) {
+      const [tid, pid] = key.split("|");
+      if (tid !== t.id || !v || typeof v.at !== "number") continue;
+      items.push({ at: v.at, name: "HomeSOS", kind: "status", text: (v.stage >= 2 ? "Escalated: " + (personName(pid) || "someone") + " hasn't responded to a mention in 24 hours" : "Sent " + (personName(pid) || "someone") + " a reminder about their mention") });
+    }
     items.sort((a, b) => (a.at || 0) - (b.at || 0));
     const di = dueInfo(t);
     const watchers = Array.isArray(t.watchers) ? t.watchers.filter(id => typeof id === "string") : [];
@@ -1070,6 +1105,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
           } else if (next === "done" && sdoc.resolution) doc.resolution = sdoc.resolution;
           note.value = ""; resText.value = ""; cost.value = ""; hrs.value = "";
           await S.db.doc("office/status/t/" + t.id).set(doc);
+          if (entry.mentions.length || entry.personId) { try { await S.db.doc("tickets/" + t.id).update(mentionPatch(now, entry.mentions, entry.personId, {})); } catch (e) {} }
           ["d-statusnote", "d-resolution", "d-cost", "d-hours"].forEach(id => { const el = $(id); if (el) el.value = ""; });
           if (closing && t.pmId) await markPmDone(t.pmId, now);
           toast(closing ? "Marked Fixed. The resident will be asked to rate the fix." : statusChanged ? "Status set to " + STATUS[next] : assignChanged ? "Assignment saved" : "Note saved");
@@ -1153,6 +1189,22 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
     const reopenBanner = reopenPending(t) ? h("div", { class: "callout warn" }, h("span", { class: "label", text: "Reopen requested" }),
       h("p", { text: (S.canEdit ? "The resident says this isn't fixed. Set the status back to In progress (or another open status) to reopen it." : "Your reopen request is with the Service Desk.") })) : null;
 
+    const pendingAt = mentionPending(t, myPid);
+    let mentionBanner = null;
+    if (pendingAt && S.canWrite) {
+      const by = [...S.notes, ...(sdoc.log || [])].filter(e => Array.isArray(e.mentions) && e.mentions.includes(myPid) && e.at <= pendingAt).sort((a, b) => b.at - a.at)[0];
+      const ackBtn = h("button", { class: "btn primary", type: "button", text: "Acknowledge" });
+      ackBtn.addEventListener("click", async () => {
+        ackBtn.disabled = true;
+        try { await S.db.doc("tickets/" + t.id).update({ acks: { [myPid]: Date.now() } }); toast("Acknowledged. Reply below when you have an answer."); }
+        catch (e) { ackBtn.disabled = false; toast("That didn't save. Try again."); }
+      });
+      mentionBanner = h("div", { class: "callout", style: "background:var(--accent-soft)" },
+        h("span", { class: "label", style: "color:var(--accent)", text: "You were mentioned" }),
+        h("p", { text: ((by && (by.name || (by.personId && personName(by.personId)))) || "Someone") + " mentioned you " + ago(pendingAt) + ". Acknowledge it or reply below. If you don't, you'll get a reminder email after 4 hours, and after 24 hours the Service Desk is told." }),
+        h("div", null, ackBtn));
+    }
+
     const followBtn = S.canWrite ? h("button", { class: "follow" + (following ? " on" : ""), type: "button", "aria-pressed": String(following),
       text: following ? "✓ Following" : "Follow", title: "Get emails about this order",
       onclick: async () => {
@@ -1224,7 +1276,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
           await S.db.collection("tickets/" + t.id + "/notes").doc().set({ text, by: S.me || null, name, personId: pid, mentions, at });
           const live = $("d-note"); if (live && live.value.trim() === text) live.value = "";
           rememberPerson(pid || "other"); rememberName(name);
-          try { await S.db.doc("tickets/" + t.id).update({ lastNoteAt: at }); } catch (e) {}
+          try { await S.db.doc("tickets/" + t.id).update(mentionPatch(at, mentions, pid, { lastNoteAt: at })); } catch (e) {}
           toast("Comment posted. Everyone on this order will get an email.");
         } catch (e) {
           const live = $("d-note"); if (live && !live.value.trim()) live.value = text;
@@ -1249,6 +1301,7 @@ legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
             watchers.length ? h("span", { class: "hint", text: watchers.length + " following: " + watchers.map(personName).filter(Boolean).join(", ") }) : null)),
         h("button", { class: "x", type: "button", "aria-label": "Close", onclick: closeOverlay, text: "×" })),
       reopenBanner,
+      mentionBanner,
       closeout,
       facts,
       t.description ? h("p", { class: "desc", text: str(t.description, 4000) }) : null,
